@@ -104,21 +104,35 @@ function applyOrderedDither(
  * Encodes a rendered 2x canvas as a compact palette-quantized PNG using UPNG.js
  * while preserving full export pixel dimensions (2160×2160, 2400×1350, 2160×2700).
  */
-function encodeQuantizedPng(canvas: HTMLCanvasElement, isPhoto: boolean): RenderedPng {
+function encodeQuantizedPng(canvas: HTMLCanvasElement, presetId: PresetId): RenderedPng {
   const { width, height } = canvas;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) {
     throw new Error('Could not acquire 2D canvas context for PNG export.');
   }
 
-  const imgData = ctx.getImageData(0, 0, width, height);
-  const dithered = applyOrderedDither(imgData.data, width, height, isPhoto ? 4.5 : 2.5);
-  const buffer = new ArrayBuffer(dithered.byteLength);
-  new Uint8Array(buffer).set(dithered);
+  const isPhoto = presetId === 'photo-palette';
+  const isDark = presetId === 'dark-tech-minimal';
 
-  // Use generous palette for photographic cards, lean palette for paper/typographic cards
-  const paletteSteps = isPhoto ? [256, 192, 128] : [64, 48, 32];
-  const targetMaxBytes = isPhoto ? 2.9 * 1024 * 1024 : 1.45 * 1024 * 1024;
+  const imgData = ctx.getImageData(0, 0, width, height);
+  // Skip periodic Bayer 4x4 dithering on flat dark surfaces — natural SVG grain prevents banding with zero grid
+  const pixels = isDark
+    ? imgData.data
+    : applyOrderedDither(imgData.data, width, height, isPhoto ? 4.5 : 2.5);
+  const buffer = new ArrayBuffer(pixels.byteLength);
+  new Uint8Array(buffer).set(pixels);
+
+  // Dark keeps >= 64 colors under 2 MB; Photo stays under 3 MB; Paper/Excerpt/List stay under 1.5 MB
+  const paletteSteps = isPhoto
+    ? [256, 192, 128]
+    : isDark
+      ? [128, 96, 64]
+      : [64, 48, 32];
+  const targetMaxBytes = isPhoto
+    ? 2.9 * 1024 * 1024
+    : isDark
+      ? 1.9 * 1024 * 1024
+      : 1.45 * 1024 * 1024;
 
   let encoded = UPNG.encode([buffer], width, height, paletteSteps[0]);
   let usedColors = paletteSteps[0];
@@ -171,7 +185,7 @@ export async function renderCardPngBlob({
     },
   });
 
-  return encodeQuantizedPng(canvas, presetId === 'photo-palette');
+  return encodeQuantizedPng(canvas, presetId);
 }
 
 export async function exportCardAsPng({

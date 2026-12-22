@@ -557,9 +557,9 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
     );
 
     const renderBookExcerpt = () => {
-      const outerPad = isWide ? 34 : 44;
-      const innerPadX = isWide ? 64 : isTall ? 72 : 70;
-      const innerPadY = isWide ? 38 : 54;
+      const outerPad = isWide ? 24 : 44;
+      const innerPadX = isWide ? 40 : isTall ? 72 : 70;
+      const innerPadY = isWide ? 24 : 54;
 
       return (
         <div
@@ -608,8 +608,8 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
                 display: 'flex',
                 flexDirection: 'column',
                 justifyContent: 'center',
-                paddingTop: isWide ? 20 : 28,
-                paddingBottom: isWide ? 20 : 28,
+                paddingTop: isWide ? 8 : 28,
+                paddingBottom: isWide ? 8 : 28,
                 overflow: 'hidden',
               }}
             >
@@ -1078,7 +1078,7 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
           justifyContent: 'space-between',
           width: '100%',
           height: '100%',
-          padding: `${isWide ? 44 : 62}px ${padX}px`,
+          padding: `${isWide ? 30 : 62}px ${isWide ? 44 : padX}px`,
           boxSizing: 'border-box',
         }}
       >
@@ -1108,9 +1108,9 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
           {showHeading && (
             <h2
               style={{
-                margin: `${isWide ? 12 : 18}px 0 0`,
+                margin: `${isWide ? 8 : 18}px 0 0`,
                 fontFamily: preset.headlineFont,
-                fontSize: isWide ? 40 : isTall ? 52 : 46,
+                fontSize: isWide ? 34 : isTall ? 52 : 46,
                 fontWeight: 400,
                 lineHeight: 1.06,
                 letterSpacing: '-0.024em',
@@ -1126,7 +1126,7 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
             style={{
               height: 2,
               backgroundColor: preset.textColor,
-              marginTop: isWide ? 16 : 22,
+              marginTop: isWide ? 10 : 22,
               opacity: 0.85,
             }}
           />
@@ -1141,8 +1141,8 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
             display: 'flex',
             flexDirection: 'column',
             justifyContent: 'center',
-            paddingTop: isWide ? 14 : 20,
-            paddingBottom: isWide ? 14 : 20,
+            paddingTop: isWide ? 8 : 20,
+            paddingBottom: isWide ? 8 : 20,
             overflow: 'hidden',
           }}
         >
@@ -1167,25 +1167,27 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
                 true
               )
             ) : (
-              <div>
-                {renderSegments(false, false)}
-                <div
-                  data-ui-only="true"
-                  style={{
-                    marginTop: 18,
-                    fontSize: 16,
-                    lineHeight: 1.3,
-                    fontFamily: preset.metaFont,
-                    color: preset.secondaryTextColor,
-                    opacity: 0.78,
-                  }}
-                >
-                  Pick a list block for numbered cards.
-                </div>
-              </div>
+              renderSegments(false, false)
             )}
           </div>
         </div>
+
+        {!isList && (
+          <div
+            data-ui-only="true"
+            style={{
+              paddingBottom: isWide ? 8 : 12,
+              fontSize: isWide ? 13 : 15,
+              lineHeight: 1.25,
+              fontFamily: preset.metaFont,
+              color: preset.secondaryTextColor,
+              opacity: 0.78,
+              flexShrink: 0,
+            }}
+          >
+            Pick a list block for numbered cards.
+          </div>
+        )}
 
         {/* Footer */}
         {(showAuthor || formattedDate) && (
