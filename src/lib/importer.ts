@@ -124,7 +124,11 @@ export function isBlockedHost(hostname: string): boolean {
 
 export function validatePublicUrl(rawUrl: string): URL {
   const trimmed = rawUrl.trim();
-  const withProtocol = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  if (!trimmed) {
+    throw new Error('Please enter a valid URL.');
+  }
+  const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(trimmed);
+  const withProtocol = hasScheme ? trimmed : `https://${trimmed}`;
   const parsed = new URL(withProtocol);
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new Error('Only http and https URLs are supported.');
@@ -232,12 +236,12 @@ function normalizePalette(raw?: SubstackPalette | null): CoverImagePalette | und
 }
 
 /** Skip common Substack/newsletter boilerplate CTA blocks. */
-function isBoilerplate(text: string): boolean {
-  const lower = text.toLowerCase();
-  if (lower.length < 18) return true;
+function isBoilerplate(text: string, minLength = 18): boolean {
+  const lower = text.trim().toLowerCase();
+  if (lower.length < minLength) return true;
   const patterns = [
     /^subscribe( now)?$/i,
-    /^share this post$/i,
+    /^share( this post)?$/i,
     /^leave a comment$/i,
     /^thanks for reading\b.*subscribe/i,
     /^read more from\b/i,
@@ -251,14 +255,13 @@ function isBoilerplate(text: string): boolean {
 export function extractBlocksFromHtml(html: string): EssayBlock[] {
   if (!html) return [];
 
-  // Strip noise containers first
-  let cleaned = html
+  // Strip noise containers first (avoid greedy div stripping that could eat nested paragraphs)
+  const cleaned = html
     .replace(/<script[\s\S]*?<\/script>/gi, '')
     .replace(/<style[\s\S]*?<\/style>/gi, '')
     .replace(/<noscript[\s\S]*?<\/noscript>/gi, '')
     .replace(/<svg[\s\S]*?<\/svg>/gi, '')
-    .replace(/<figure[\s\S]*?<\/figure>/gi, '')
-    .replace(/<div[^>]*class="[^"]*(?:subscription-widget|button-wrapper|captioned-image-container|paywall|post-footer|share-dialog|subscribe-widget|footnote)[^"]*"[^>]*>[\s\S]*?<\/div>/gi, '');
+    .replace(/<figure[\s\S]*?<\/figure>/gi, '');
 
   const blocks: EssayBlock[] = [];
   const seen = new Set<string>();
@@ -280,7 +283,7 @@ export function extractBlocksFromHtml(html: string): EssayBlock[] {
       let liMatch: RegExpExecArray | null;
       while ((liMatch = liRegex.exec(inner)) !== null) {
         const text = stripHtml(liMatch[1]);
-        if (text.length >= 6 && !isBoilerplate(text)) {
+        if (text.length >= 6 && !isBoilerplate(text, 6)) {
           items.push(text);
         }
       }
@@ -303,7 +306,7 @@ export function extractBlocksFromHtml(html: string): EssayBlock[] {
     }
 
     const text = stripHtml(inner);
-    if (!text || isBoilerplate(text)) continue;
+    if (!text || isBoilerplate(text, 18)) continue;
 
     // Avoid duplicating blockquote inner <p> tags (regex already consumed the blockquote block)
     const key = text.slice(0, 160).toLowerCase();
@@ -318,7 +321,7 @@ export function extractBlocksFromHtml(html: string): EssayBlock[] {
         label: qCount === 1 ? 'Pull Quote' : `Pull Quote ${qCount}`,
         text,
       });
-    } else if (tag === 'p' && text.length >= 28 && text.length <= 900) {
+    } else if (tag === 'p' && text.length >= 18 && text.length <= 2400) {
       pCount += 1;
       blocks.push({
         id: `b-p-${pCount}`,
@@ -329,7 +332,7 @@ export function extractBlocksFromHtml(html: string): EssayBlock[] {
     }
   }
 
-  return blocks.slice(0, 48);
+  return blocks.slice(0, 200);
 }
 
 function getMetaContent(html: string, names: string[]): string | undefined {

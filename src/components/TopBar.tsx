@@ -28,110 +28,132 @@ export const TopBar: React.FC<TopBarProps> = ({
   };
 
   return (
-    <header className="h-14 shrink-0 border-b border-[#dfd9cf] bg-[#f8f6f2] px-4 flex items-center justify-between gap-3 z-30">
-      {/* Brand mark */}
-      <div className="flex items-center gap-2.5 shrink-0">
-        <div className="w-7 h-7 rounded-[5px] bg-[#1b1a18] flex items-center justify-center shadow-xs">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <rect
-              x="4"
-              y="4"
-              width="16"
-              height="16"
-              rx="1.5"
-              stroke="#F4EFE6"
-              strokeWidth="1.6"
-            />
-            <path
-              d="M8 9.5h8M8 13h5.5M8 16.5h3.5"
-              stroke="#E9C44A"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-            />
-          </svg>
-        </div>
-        <div className="flex items-baseline gap-2">
-          <h1
-            className="text-[19px] leading-none text-[#1b1a18] tracking-[-0.02em]"
-            style={{ fontFamily: "'Gambarino', Georgia, serif" }}
-          >
-            Folio Card
-          </h1>
-          <span
-            className="hidden sm:inline text-[10px] tracking-[0.06em] uppercase text-[#8a8377]"
-            style={{ fontFamily: "'JetBrains Mono', monospace" }}
-          >
-            v0.1
-          </span>
-        </div>
-      </div>
-
-      {/* Center URL input bar */}
+    <header className="shrink-0 border-b border-[#dfd9cf] bg-[#f8f6f2] px-3 sm:px-4 py-2.5 lg:py-0 lg:h-14 z-30">
       <form
         onSubmit={handleSubmit}
-        className="flex-1 max-w-xl flex items-center gap-1.5 bg-[#f1ede6] border border-[#dad3c7] focus-within:border-[#1b1a18]/50 focus-within:bg-white rounded-md pl-2.5 pr-1 h-9 transition-colors"
+        className="flex flex-wrap lg:flex-nowrap items-center gap-2 lg:gap-3 w-full min-w-0 lg:h-full"
       >
-        <Link2 className="w-3.5 h-3.5 text-[#8a8377] shrink-0" />
-        <input
-          id="url-import-input"
-          type="text"
-          value={urlValue}
-          onChange={(e) => setUrlValue(e.target.value)}
-          placeholder="Paste Substack post, Note, Ghost, or blog URL…"
-          aria-label="Article URL to import"
-          className="flex-1 bg-transparent text-[13px] text-[#1b1a18] placeholder:text-[#8a8377] outline-none min-w-0"
-        />
-        <button
-          id="url-import-submit"
-          type="submit"
-          disabled={isImporting || !urlValue.trim()}
-          className="h-7 px-2.5 rounded-[4px] bg-[#1b1a18] text-[#f8f6f2] text-[12px] font-medium inline-flex items-center gap-1 hover:bg-[#33302b] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer shrink-0"
-        >
-          {isImporting ? (
-            <>
-              <Loader2 className="w-3 h-3 animate-spin" />
-              <span className="hidden sm:inline">Importing</span>
-            </>
-          ) : (
-            <>
-              <span className="hidden sm:inline">Import</span>
-              <ArrowRight className="w-3 h-3" />
-            </>
-          )}
-        </button>
+        {/* Brand mark */}
+        <div className="hidden lg:flex items-center gap-2.5 shrink-0">
+          <div className="w-7 h-7 rounded-[5px] bg-[#1b1a18] flex items-center justify-center shadow-xs">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <rect
+                x="4"
+                y="4"
+                width="16"
+                height="16"
+                rx="1.5"
+                stroke="#F4EFE6"
+                strokeWidth="1.6"
+              />
+              <path
+                d="M8 9.5h8M8 13h5.5M8 16.5h3.5"
+                stroke="#E9C44A"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              />
+            </svg>
+          </div>
+          <div className="flex items-baseline gap-2">
+            <h1
+              className="text-[19px] leading-none text-[#1b1a18] tracking-[-0.02em]"
+              style={{ fontFamily: "'Gambarino', Georgia, serif" }}
+            >
+              Folio Card
+            </h1>
+            <span
+              className="text-[10px] tracking-[0.06em] uppercase text-[#8a8377]"
+              style={{ fontFamily: "'JetBrains Mono', monospace" }}
+            >
+              v0.1
+            </span>
+          </div>
+        </div>
+
+        {/* Full-width URL input on mobile row 1, centered on desktop */}
+        <div className="w-full lg:flex-1 lg:max-w-xl flex items-center gap-1.5 bg-[#f1ede6] border border-[#dad3c7] focus-within:border-[#1b1a18]/50 focus-within:bg-white rounded-md pl-2.5 pr-1 h-9 transition-colors min-w-0">
+          <Link2 className="w-3.5 h-3.5 text-[#8a8377] shrink-0" />
+          <input
+            id="url-import-input"
+            type="text"
+            value={urlValue}
+            onChange={(e) => setUrlValue(e.target.value)}
+            placeholder="Paste Substack, Note, Ghost, or blog URL…"
+            aria-label="Article URL to import"
+            className="flex-1 bg-transparent text-[13px] text-[#1b1a18] placeholder:text-[#8a8377] outline-none min-w-0"
+          />
+          <button
+            id="url-import-submit-desktop"
+            type="submit"
+            disabled={isImporting || !urlValue.trim()}
+            className="hidden lg:inline-flex h-7 px-2.5 rounded-[4px] bg-[#1b1a18] text-[#f8f6f2] text-[12px] font-medium items-center gap-1 hover:bg-[#33302b] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer shrink-0"
+          >
+            {isImporting ? (
+              <>
+                <Loader2 className="w-3 h-3 animate-spin" />
+                <span>Importing</span>
+              </>
+            ) : (
+              <>
+                <span>Import</span>
+                <ArrowRight className="w-3 h-3" />
+              </>
+            )}
+          </button>
+        </div>
+
+        {/* Row 2 on mobile: Import / Sample / Paste neatly fit within 390px */}
+        <div className="w-full lg:w-auto lg:ml-auto grid grid-cols-3 lg:flex items-center gap-1.5 shrink-0">
+          <button
+            id="url-import-submit"
+            type="submit"
+            disabled={isImporting || !urlValue.trim()}
+            className="lg:hidden h-8 px-2.5 rounded-md bg-[#1b1a18] text-[#f8f6f2] text-[12px] font-medium inline-flex items-center justify-center gap-1 hover:bg-[#33302b] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer min-w-0"
+          >
+            {isImporting ? (
+              <>
+                <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                <span className="truncate">Loading</span>
+              </>
+            ) : (
+              <>
+                <span className="truncate">Import</span>
+                <ArrowRight className="w-3 h-3 shrink-0" />
+              </>
+            )}
+          </button>
+
+          <button
+            id="try-sample-essay-btn"
+            type="button"
+            onClick={onTrySample}
+            className={`h-8 px-2.5 rounded-md text-[12px] font-medium inline-flex items-center justify-center gap-1.5 border transition-colors cursor-pointer min-w-0 ${
+              isSampleLoaded && activeMode === 'import'
+                ? 'bg-[#ebe5da] border-[#cfc7b9] text-[#1b1a18]'
+                : 'bg-transparent border-[#dad3c7] text-[#3d3933] hover:bg-[#efebe3]'
+            }`}
+          >
+            <BookOpen className="w-3.5 h-3.5 text-[#a34a32] shrink-0" />
+            <span className="hidden lg:inline">Try Sample Essay</span>
+            <span className="lg:hidden truncate">Sample</span>
+          </button>
+
+          <button
+            id="paste-text-tab-btn"
+            type="button"
+            onClick={() => onModeChange(activeMode === 'paste' ? 'import' : 'paste')}
+            className={`h-8 px-2.5 rounded-md text-[12px] font-medium inline-flex items-center justify-center gap-1.5 border transition-colors cursor-pointer min-w-0 ${
+              activeMode === 'paste'
+                ? 'bg-[#1b1a18] border-[#1b1a18] text-[#f8f6f2]'
+                : 'bg-transparent border-[#dad3c7] text-[#3d3933] hover:bg-[#efebe3]'
+            }`}
+          >
+            <ClipboardPaste className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden lg:inline">Paste Text</span>
+            <span className="lg:hidden truncate">Paste</span>
+          </button>
+        </div>
       </form>
-
-      {/* Right actions: Try Sample Essay + Paste Text tab */}
-      <div className="flex items-center gap-1.5 shrink-0">
-        <button
-          id="try-sample-essay-btn"
-          type="button"
-          onClick={onTrySample}
-          className={`h-8 px-2.5 rounded-md text-[12px] font-medium inline-flex items-center gap-1.5 border transition-colors cursor-pointer ${
-            isSampleLoaded && activeMode === 'import'
-              ? 'bg-[#ebe5da] border-[#cfc7b9] text-[#1b1a18]'
-              : 'bg-transparent border-[#dad3c7] text-[#3d3933] hover:bg-[#efebe3]'
-          }`}
-        >
-          <BookOpen className="w-3.5 h-3.5 text-[#a34a32]" />
-          <span className="hidden md:inline">Try Sample Essay</span>
-          <span className="md:hidden">Sample</span>
-        </button>
-
-        <button
-          id="paste-text-tab-btn"
-          type="button"
-          onClick={() => onModeChange(activeMode === 'paste' ? 'import' : 'paste')}
-          className={`h-8 px-2.5 rounded-md text-[12px] font-medium inline-flex items-center gap-1.5 border transition-colors cursor-pointer ${
-            activeMode === 'paste'
-              ? 'bg-[#1b1a18] border-[#1b1a18] text-[#f8f6f2]'
-              : 'bg-transparent border-[#dad3c7] text-[#3d3933] hover:bg-[#efebe3]'
-          }`}
-        >
-          <ClipboardPaste className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">Paste Text</span>
-        </button>
-      </div>
     </header>
   );
 };

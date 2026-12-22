@@ -42,7 +42,65 @@ export function stripLeadingQuoteMark(text: string): { quoteChar: string | null;
   return { quoteChar: null, body: trimmed };
 }
 
-/** Computes crisp, balanced canonical font size (px at 1080/1200px scale) based on length & ratio. */
+/** Returns aggressive hero start/min font sizes (canonical px) for DOM-measured auto-fit. */
+export function getAutoFitBounds(
+  ratio: AspectRatio,
+  presetKind: 'paper' | 'book' | 'dark' | 'photo' | 'list',
+  isList: boolean
+): { max: number; min: number; step: number } {
+  const isWide = ratio === '16:9';
+  if (isList) {
+    return {
+      max: isWide ? 54 : ratio === '4:5' ? 60 : 56,
+      min: 20,
+      step: 2,
+    };
+  }
+  switch (presetKind) {
+    case 'paper':
+      return { max: isWide ? 96 : ratio === '4:5' ? 116 : 108, min: 24, step: 2 };
+    case 'book':
+      return { max: isWide ? 82 : ratio === '4:5' ? 98 : 90, min: 23, step: 2 };
+    case 'dark':
+      return { max: isWide ? 88 : ratio === '4:5' ? 104 : 96, min: 23, step: 2 };
+    case 'photo':
+      return { max: isWide ? 72 : ratio === '4:5' ? 80 : 74, min: 22, step: 2 };
+    case 'list':
+    default:
+      return { max: isWide ? 72 : ratio === '4:5' ? 86 : 80, min: 22, step: 2 };
+  }
+}
+
+/** Tightens leading organically at large pull-quote display sizes. */
+export function getDisplayLineHeight(
+  fontSize: number,
+  kind: 'serif' | 'book' | 'sans' | 'list'
+): number {
+  if (kind === 'list') {
+    if (fontSize >= 44) return 1.24;
+    if (fontSize >= 34) return 1.3;
+    return 1.35;
+  }
+  if (kind === 'sans') {
+    if (fontSize >= 70) return 1.07;
+    if (fontSize >= 52) return 1.13;
+    if (fontSize >= 38) return 1.19;
+    return 1.27;
+  }
+  if (kind === 'book') {
+    if (fontSize >= 68) return 1.12;
+    if (fontSize >= 50) return 1.18;
+    if (fontSize >= 36) return 1.24;
+    return 1.31;
+  }
+  // Editorial display serif (Gambarino)
+  if (fontSize >= 72) return 1.06;
+  if (fontSize >= 54) return 1.12;
+  if (fontSize >= 38) return 1.19;
+  return 1.27;
+}
+
+/** Computes initial fallback font size (px at 1080/1200px scale) before DOM auto-fit refines it. */
 export function computeQuoteFontSize(
   textLength: number,
   ratio: AspectRatio,
@@ -52,19 +110,20 @@ export function computeQuoteFontSize(
   const isTall = ratio === '4:5';
 
   let base: number;
-  if (textLength <= 75) base = 68;
-  else if (textLength <= 130) base = 58;
-  else if (textLength <= 200) base = 48;
-  else if (textLength <= 300) base = 40;
-  else if (textLength <= 430) base = 33;
+  if (textLength <= 75) base = 86;
+  else if (textLength <= 130) base = 74;
+  else if (textLength <= 200) base = 60;
+  else if (textLength <= 300) base = 50;
+  else if (textLength <= 450) base = 42;
+  else if (textLength <= 650) base = 34;
   else base = 28;
 
-  if (isWide) base *= 0.86;
+  if (isWide) base *= 0.88;
   if (isTall) base *= 1.06;
-  if (style === 'sans') base *= 0.9;
-  if (style === 'photo') base *= 0.8;
+  if (style === 'sans') base *= 0.92;
+  if (style === 'photo') base *= 0.82;
 
-  return Math.round(Math.max(24, Math.min(76, base)));
+  return Math.round(Math.max(22, Math.min(96, base)));
 }
 
 export function computeListFontSize(
@@ -74,15 +133,15 @@ export function computeListFontSize(
 ): number {
   const isWide = ratio === '16:9';
   const density = totalChars / Math.max(1, itemCount);
-  let base = 34;
-  if (itemCount <= 3 && density < 75) base = 38;
-  else if (itemCount <= 4 && density < 85) base = 33;
-  else if (itemCount <= 5 && density < 95) base = 29;
-  else base = 25;
+  let base = 42;
+  if (itemCount <= 3 && density < 75) base = 48;
+  else if (itemCount <= 4 && density < 85) base = 42;
+  else if (itemCount <= 5 && density < 95) base = 36;
+  else base = 30;
 
-  if (isWide) base *= 0.84;
-  if (ratio === '4:5') base *= 1.06;
-  return Math.round(Math.max(21, Math.min(42, base)));
+  if (isWide) base *= 0.86;
+  if (ratio === '4:5') base *= 1.08;
+  return Math.round(Math.max(22, Math.min(54, base)));
 }
 
 /** Formats ISO date strings into editorial print date (e.g., "Nov 2026"). */

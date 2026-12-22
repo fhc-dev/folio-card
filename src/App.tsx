@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Highlighter } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Copy, Download, Highlighter, Loader2 } from 'lucide-react';
 import presetsData from './data/presets.json';
 import { SAMPLE_ESSAY, SAMPLE_INITIAL_HIGHLIGHTS } from './data/sampleEssay';
 import { BlockPicker } from './components/BlockPicker';
@@ -7,7 +7,13 @@ import { CardCanvas } from './components/CardCanvas';
 import { PasteModal } from './components/PasteModal';
 import { PresetInspector } from './components/PresetInspector';
 import { TopBar } from './components/TopBar';
-import { exportCardAsPng } from './lib/exportPng';
+import { pickDefaultBlock } from './lib/blockScoring';
+import {
+  copyCardPngToClipboard,
+  exportCardAsPng,
+  renderCardPngBlob,
+  supportsClipboardImageCopy,
+} from './lib/exportPng';
 import {
   RATIO_SPECS,
   type AspectRatio,
@@ -21,9 +27,14 @@ import {
 
 const PRESETS = presetsData as CardPreset[];
 
+function formatBytes(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${Math.round(bytes / 1024)} KB`;
+}
+
 export function App() {
   const [essay, setEssay] = useState<ImportedEssay>(SAMPLE_ESSAY);
-  const [selectedBlockId, setSelectedBlockId] = useState<string>(SAMPLE_ESSAY.blocks[0].id);
+  const [selectedBlockIds, setSelectedBlockIds] = useState<string[]>([SAMPLE_ESSAY.blocks[0].id]);
   const [activePresetId, setActivePresetId] = useState<PresetId>('editorial-paper');
   const [ratio, setRatio] = useState<AspectRatio>('1:1');
   const [highlights, setHighlights] = useState<WordHighlightMap>(SAMPLE_INITIAL_HIGHLIGHTS);
@@ -38,12 +49,21 @@ export function App() {
   const [topMode, setTopMode] = useState<'import' | 'paste'>('import');
   const [isImporting, setIsImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
+  const [isCopying, setIsCopying] = useState(false);
   const [exportSuccess, setExportSuccess] = useState(false);
+  const [copySuccess, setCopySuccess] = useState(false);
+  const [lastExportLabel, setLastExportLabel] = useState<string | null>(null);
+  const [canCopyImage, setCanCopyImage] = useState(false);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const exportRef = useRef<HTMLDivElement | null>(null);
   const [stageSize, setStageSize] = useState({ width: 760, height: 640 });
+
+  useEffect(() => {
+    setCanCopyImage(supportsClipboardImageCopy());
+  }, []);
 
   // Measure the studio drafting-table stage to compute the cleanest fit scale
   useEffect(() => {
@@ -66,34 +86,74 @@ export function App() {
     [activePresetId]
   );
 
-  const activeBlockIndex = useMemo(() => {
-    const idx = essay.blocks.findIndex((b) => b.id === selectedBlockId);
-    return idx >= 0 ? idx : 0;
-  }, [essay.blocks, selectedBlockId]);
+  const selectedBlocks = useMemo(() => {
+    const resolved = selectedBlockIds
+      .map((id) => essay.blocks.find((b) => b.id === id))
+      .filter((b): b is EssayBlock => Boolean(b));
+    return resolved.length > 0 ? resolved : [essay.blocks[0]];
+  }, [essay.blocks, selectedBlockIds]);
 
-  const activeBlock: EssayBlock = essay.blocks[activeBlockIndex] ?? essay.blocks[0];
+  const activeBlock: EssayBlock = selectedBlocks[0];
+  const activeBlockIndex = useMemo(() => {
+    const idx = essay.blocks.findIndex((b) => b.id === activeBlock.id);
+    return idx >= 0 ? idx : 0;
+  }, [essay.blocks, activeBlock.id]);
 
   const previewScale = useMemo(() => {
     const spec = RATIO_SPECS[ratio];
-    const availW = Math.max(240, stageSize.width - 72);
-    const availH = Math.max(220, stageSize.height - 96);
+    const isMobile = stageSize.width < 640;
+    const availW = Math.max(220, stageSize.width - (isMobile ? 28 : 72));
+    const availH = isMobile
+      ? Math.max(240, Math.min(460, window.innerHeight * 0.56))
+      : Math.max(220, stageSize.height - 96);
     const scaleX = availW / spec.width;
     const scaleY = availH / spec.height;
     return Math.min(scaleX, scaleY, 0.72);
   }, [ratio, stageSize.height, stageSize.width]);
 
   const blockHighlightCount = useMemo(() => {
-    const prefix = `${activeBlock.id}::`;
-    return Object.keys(highlights).filter((k) => k.startsWith(prefix)).length;
-  }, [activeBlock.id, highlights]);
+    const prefixes = selectedBlocks.map((b) => `${b.id}::`);
+    return Object.keys(highlights).filter((k) => prefixes.some((p) => k.startsWith(p))).length;
+  }, [selectedBlocks, highlights]);
 
   const handleSelectPreset = useCallback((id: PresetId) => {
     setActivePresetId(id);
+    setExportError(null);
     const preset = PRESETS.find((p) => p.id === id);
     if (preset) {
       setActiveHighlightColor(preset.defaultHighlightColor);
     }
   }, []);
+
+  const handleSelectSingleBlock = useCallback((block: EssayBlock) => {
+    setSelectedBlockIds([block.id]);
+  }, []);
+
+  const handleToggleJoinBlock = useCallback(
+    (block: EssayBlock) => {
+      if (block.type === 'list') return;
+      setSelectedBlockIds((prev) => {
+        if (prev.includes(block.id)) {
+          if (prev.length <= 1) return prev;
+          return prev.filter((id) => id !== block.id);
+        }
+        if (prev.length >= 3) return prev;
+        const combined = [...prev, block.id];
+        // Sort in essay reading order
+        combined.sort(
+          (a, b) =>
+            essay.blocks.findIndex((item) => item.id === a) -
+            essay.blocks.findIndex((item) => item.id === b)
+        );
+        return combined;
+      });
+    },
+    [essay.blocks]
+  );
+
+  const handleClearJoin = useCallback(() => {
+    setSelectedBlockIds((prev) => (prev.length > 0 ? [prev[0]] : [essay.blocks[0].id]));
+  }, [essay.blocks]);
 
   const handleToggleWord = useCallback(
     (wordKey: string) => {
@@ -111,28 +171,30 @@ export function App() {
   );
 
   const handleClearBlockHighlights = useCallback(() => {
-    const prefix = `${activeBlock.id}::`;
+    const prefixes = selectedBlocks.map((b) => `${b.id}::`);
     setHighlights((prev) => {
       const next: WordHighlightMap = {};
       for (const [k, v] of Object.entries(prev)) {
-        if (!k.startsWith(prefix)) next[k] = v;
+        if (!prefixes.some((p) => k.startsWith(p))) next[k] = v;
       }
       return next;
     });
-  }, [activeBlock.id]);
+  }, [selectedBlocks]);
 
   const handleTrySample = useCallback(() => {
     setEssay(SAMPLE_ESSAY);
-    setSelectedBlockId(SAMPLE_ESSAY.blocks[0].id);
+    setSelectedBlockIds([SAMPLE_ESSAY.blocks[0].id]);
     setHighlights(SAMPLE_INITIAL_HIGHLIGHTS);
     setCustomPhotoUrl(null);
     setImportError(null);
+    setExportError(null);
     setTopMode('import');
   }, []);
 
   const handleImportUrl = useCallback(async (rawUrl: string) => {
     setIsImporting(true);
     setImportError(null);
+    setExportError(null);
     try {
       const res = await fetch(`/api/import?url=${encodeURIComponent(rawUrl)}`);
       const data = await res.json();
@@ -144,10 +206,8 @@ export function App() {
         throw new Error('No readable paragraphs, quotes, or lists were found on that page.');
       }
       setEssay(imported);
-      // Prefer the first pull quote or strong opening block
-      const preferred =
-        imported.blocks.find((b) => b.type === 'quote') ?? imported.blocks[0];
-      setSelectedBlockId(preferred.id);
+      const best = pickDefaultBlock(imported.blocks) ?? imported.blocks[0];
+      setSelectedBlockIds([best.id]);
       setHighlights({});
       setCustomPhotoUrl(null);
       if (imported.accentColor) {
@@ -167,13 +227,14 @@ export function App() {
 
   const handleParsedPaste = useCallback((parsed: ImportedEssay) => {
     setEssay(parsed);
-    const preferred = parsed.blocks.find((b) => b.type === 'quote') ?? parsed.blocks[0];
-    setSelectedBlockId(preferred.id);
+    const best = pickDefaultBlock(parsed.blocks) ?? parsed.blocks[0];
+    setSelectedBlockIds([best.id]);
     setHighlights({});
     setCustomPhotoUrl(null);
     setImportError(null);
+    setExportError(null);
     setTopMode('import');
-    if (preferred.type === 'list') {
+    if (best.type === 'list') {
       setActivePresetId('list-framework');
     }
   }, []);
@@ -182,46 +243,80 @@ export function App() {
     (delta: number) => {
       if (essay.blocks.length <= 1) return;
       const nextIdx = (activeBlockIndex + delta + essay.blocks.length) % essay.blocks.length;
-      setSelectedBlockId(essay.blocks[nextIdx].id);
+      setSelectedBlockIds([essay.blocks[nextIdx].id]);
     },
     [activeBlockIndex, essay.blocks]
   );
 
-  const handleExportPng = useCallback(async () => {
-    if (isExporting) return;
-    setIsExporting(true);
-    setExportSuccess(false);
+  const exportActive = isExporting || isCopying;
 
-    // Give React one commit + paint cycle to mount the unscaled export node
+  const waitForExportNode = async (): Promise<HTMLElement> => {
     await new Promise<void>((resolve) =>
       requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
     );
+    const node = exportRef.current;
+    if (!node) throw new Error('Export canvas unavailable.');
+    return node;
+  };
+
+  const handleExportPng = useCallback(async () => {
+    if (exportActive) return;
+    setIsExporting(true);
+    setExportSuccess(false);
+    setExportError(null);
 
     try {
-      const node = exportRef.current;
-      if (!node) throw new Error('Export canvas unavailable.');
+      const node = await waitForExportNode();
       const slug = (essay.title || 'folio-card')
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-|-$/g, '')
         .slice(0, 40);
       const filename = `${slug || 'folio-card'}-${activePresetId}-${ratio.replace(':', 'x')}-2x.png`;
-      await exportCardAsPng({ element: node, ratio, filename });
+      const rendered = await exportCardAsPng({
+        element: node,
+        ratio,
+        presetId: activePresetId,
+        filename,
+      });
+      setLastExportLabel(`${rendered.width}×${rendered.height} · ${formatBytes(rendered.bytes)} · ${rendered.colors}c`);
       setExportSuccess(true);
-      setTimeout(() => setExportSuccess(false), 2400);
+      setTimeout(() => setExportSuccess(false), 2600);
     } catch (err) {
-      setImportError(
-        err instanceof Error ? `Export failed: ${err.message}` : 'PNG export failed.'
-      );
+      setExportError(err instanceof Error ? err.message : 'PNG export failed.');
     } finally {
       setIsExporting(false);
     }
-  }, [activePresetId, essay.title, isExporting, ratio]);
+  }, [activePresetId, essay.title, exportActive, ratio]);
+
+  const handleCopyImage = useCallback(async () => {
+    if (exportActive || !canCopyImage) return;
+    setIsCopying(true);
+    setCopySuccess(false);
+    setExportError(null);
+
+    try {
+      const node = await waitForExportNode();
+      const rendered = await renderCardPngBlob({
+        element: node,
+        ratio,
+        presetId: activePresetId,
+      });
+      await copyCardPngToClipboard(rendered);
+      setLastExportLabel(`${rendered.width}×${rendered.height} · ${formatBytes(rendered.bytes)} · ${rendered.colors}c`);
+      setCopySuccess(true);
+      setTimeout(() => setCopySuccess(false), 2400);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Could not copy image to clipboard.');
+    } finally {
+      setIsCopying(false);
+    }
+  }, [activePresetId, canCopyImage, exportActive, ratio]);
 
   const spec = RATIO_SPECS[ratio];
 
   return (
-    <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#ece8e1] text-[#1b1a18]">
+    <div className="min-h-screen lg:h-screen w-full max-w-full flex flex-col lg:overflow-hidden overflow-x-hidden bg-[#ece8e1] text-[#1b1a18]">
       <TopBar
         activeMode={topMode}
         onModeChange={setTopMode}
@@ -231,23 +326,42 @@ export function App() {
         isSampleLoaded={essay.sourceType === 'sample'}
       />
 
-      <main className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
-        {/* Left panel: Essay Block Picker */}
+      {exportError && (
+        <div
+          role="alert"
+          className="bg-[#fbf0ec] border-b border-[#e7c6bc] text-[#8f3822] px-4 py-2 text-[12.5px] flex items-center justify-between gap-3 shrink-0"
+        >
+          <span>{exportError}</span>
+          <button
+            type="button"
+            onClick={() => setExportError(null)}
+            className="text-[11.5px] font-medium underline cursor-pointer shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      <main className="flex-1 flex flex-col lg:flex-row min-h-0 lg:overflow-hidden w-full min-w-0 pb-[68px] lg:pb-0">
+        {/* Desktop left / Mobile order 3: Essay Block Picker */}
         <BlockPicker
           essay={essay}
-          selectedBlockId={activeBlock.id}
-          onSelectBlock={(block) => setSelectedBlockId(block.id)}
+          selectedBlockIds={selectedBlockIds}
+          onSelectBlock={handleSelectSingleBlock}
+          onToggleJoinBlock={handleToggleJoinBlock}
+          onClearJoin={handleClearJoin}
           importError={importError}
         />
 
-        {/* Center stage: Live Editorial Card Preview */}
+        {/* Desktop center / Mobile order 1: Live Editorial Card Preview */}
         <section
           ref={stageRef}
-          className="flex-1 min-w-0 min-h-[360px] studio-stage flex flex-col items-center justify-center relative overflow-hidden px-4 py-6"
+          className="order-1 lg:order-2 flex-1 min-w-0 studio-stage flex flex-col items-center justify-center relative overflow-hidden px-3 sm:px-4 py-5 lg:py-6"
         >
           <CardCanvas
             essay={essay}
             block={activeBlock}
+            joinedBlocks={selectedBlocks}
             preset={activePreset}
             ratio={ratio}
             highlights={highlights}
@@ -261,8 +375,8 @@ export function App() {
           />
 
           {/* Calm floating studio footer strip */}
-          <div className="mt-5 flex items-center gap-3 px-3 py-1.5 rounded-full bg-[#f8f6f2]/88 backdrop-blur-sm border border-[#dcd5c9] shadow-[0_2px_8px_rgba(20,17,14,0.06)] text-[11.5px] text-[#5c574f]">
-            <div className="flex items-center gap-0.5">
+          <div className="mt-4 lg:mt-5 flex items-center gap-2.5 sm:gap-3 px-3 py-1.5 rounded-full bg-[#f8f6f2]/88 backdrop-blur-sm border border-[#dcd5c9] shadow-[0_2px_8px_rgba(20,17,14,0.06)] text-[11.5px] text-[#5c574f] max-w-full">
+            <div className="flex items-center gap-0.5 shrink-0">
               <button
                 type="button"
                 onClick={() => handleStepBlock(-1)}
@@ -276,7 +390,9 @@ export function App() {
                 className="px-1.5 tabular-nums text-[#1b1a18]"
                 style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '10.5px' }}
               >
-                {activeBlockIndex + 1}/{essay.blocks.length}
+                {selectedBlocks.length > 1
+                  ? `${selectedBlocks.length} joined`
+                  : `${activeBlockIndex + 1}/${essay.blocks.length}`}
               </span>
               <button
                 type="button"
@@ -289,17 +405,17 @@ export function App() {
               </button>
             </div>
 
-            <span className="h-3 w-px bg-[#d6cfc3]" />
+            <span className="h-3 w-px bg-[#d6cfc3] shrink-0" />
 
-            <span className="inline-flex items-center gap-1.5">
-              <Highlighter className="w-3 h-3 text-[#a34a32]" />
-              <span>Click words to highlight</span>
+            <span className="inline-flex items-center gap-1.5 truncate">
+              <Highlighter className="w-3 h-3 text-[#a34a32] shrink-0" />
+              <span className="truncate">Click words to highlight</span>
             </span>
 
-            <span className="hidden sm:inline h-3 w-px bg-[#d6cfc3]" />
+            <span className="hidden sm:inline h-3 w-px bg-[#d6cfc3] shrink-0" />
 
             <span
-              className="hidden sm:inline tabular-nums text-[#7a7367]"
+              className="hidden sm:inline tabular-nums text-[#7a7367] shrink-0"
               style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '10.5px' }}
             >
               {spec.label} · {spec.exportWidth}×{spec.exportHeight}
@@ -307,7 +423,7 @@ export function App() {
           </div>
         </section>
 
-        {/* Right panel: Preset & Format Inspector */}
+        {/* Desktop right / Mobile order 2: Preset & Format Inspector */}
         <PresetInspector
           presets={PRESETS}
           activePresetId={activePresetId}
@@ -333,8 +449,62 @@ export function App() {
           isExporting={isExporting}
           exportSuccess={exportSuccess}
           onExportPng={handleExportPng}
+          canCopyImage={canCopyImage}
+          isCopying={isCopying}
+          copySuccess={copySuccess}
+          onCopyImage={handleCopyImage}
+          lastExportLabel={lastExportLabel}
         />
       </main>
+
+      {/* Fixed mobile bottom export bar */}
+      <div className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#f8f6f2]/95 backdrop-blur-sm border-t border-[#dfd9cf] px-3 py-2.5 flex items-center gap-2 w-full shadow-[0_-4px_16px_rgba(20,17,14,0.06)]">
+        {canCopyImage && (
+          <button
+            type="button"
+            onClick={handleCopyImage}
+            disabled={exportActive}
+            className="h-10 px-3 rounded-md bg-white border border-[#cfc7b9] text-[#1b1a18] text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-50 shrink-0"
+          >
+            {isCopying ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : copySuccess ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-[#2c6e49]" />
+                <span>Copied</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-3.5 h-3.5" />
+                <span>Copy</span>
+              </>
+            )}
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={handleExportPng}
+          disabled={exportActive}
+          className="flex-1 h-10 rounded-md bg-[#1b1a18] text-[#f8f6f2] text-[13px] font-medium inline-flex items-center justify-center gap-2 disabled:opacity-60"
+        >
+          {isExporting ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span>Rendering 2x PNG…</span>
+            </>
+          ) : exportSuccess ? (
+            <>
+              <Check className="w-4 h-4 text-[#e9c44a]" />
+              <span>Saved PNG</span>
+            </>
+          ) : (
+            <>
+              <Download className="w-4 h-4" />
+              <span>Export PNG ({spec.exportWidth}px)</span>
+            </>
+          )}
+        </button>
+      </div>
 
       {/* Paste Writing modal */}
       {topMode === 'paste' && (
@@ -342,7 +512,7 @@ export function App() {
       )}
 
       {/* Offscreen unscaled canonical canvas mounted solely during 2x PNG rasterization */}
-      {isExporting && (
+      {exportActive && (
         <div
           aria-hidden="true"
           style={{
@@ -357,6 +527,7 @@ export function App() {
             ref={exportRef}
             essay={essay}
             block={activeBlock}
+            joinedBlocks={selectedBlocks}
             preset={activePreset}
             ratio={ratio}
             highlights={highlights}

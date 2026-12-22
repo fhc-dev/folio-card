@@ -1,6 +1,7 @@
 import React, { useRef } from 'react';
 import {
   Check,
+  Copy,
   Download,
   Eraser,
   Highlighter,
@@ -45,6 +46,11 @@ interface PresetInspectorProps {
   isExporting: boolean;
   exportSuccess: boolean;
   onExportPng: () => void;
+  canCopyImage: boolean;
+  isCopying: boolean;
+  copySuccess: boolean;
+  onCopyImage: () => void;
+  lastExportLabel?: string | null;
 }
 
 export const PresetInspector: React.FC<PresetInspectorProps> = ({
@@ -72,6 +78,11 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
   isExporting,
   exportSuccess,
   onExportPng,
+  canCopyImage,
+  isCopying,
+  copySuccess,
+  onCopyImage,
+  lastExportLabel,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const spec = RATIO_SPECS[ratio];
@@ -90,8 +101,8 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
   };
 
   return (
-    <aside className="w-full lg:w-[296px] shrink-0 bg-[#f8f6f2] border-l border-[#dfd9cf] flex flex-col min-h-0">
-      <div className="flex-1 overflow-y-auto editorial-scroll px-4 py-3.5 space-y-4">
+    <aside className="order-2 lg:order-3 w-full lg:w-[296px] shrink-0 bg-[#f8f6f2] border-t lg:border-t-0 lg:border-l border-[#dfd9cf] flex flex-col min-h-0">
+      <div className="lg:flex-1 lg:overflow-y-auto editorial-scroll px-4 py-3.5 space-y-4">
         {/* Aspect Ratio Selector */}
         <section>
           <div className="flex items-center justify-between mb-1.5">
@@ -156,7 +167,6 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
                       : 'bg-transparent border-transparent hover:bg-[#f0ece4]'
                   }`}
                 >
-                  {/* Tactile swatch miniature */}
                   <div
                     className="w-9 h-9 rounded-[4px] shrink-0 border border-black/10 flex flex-col justify-center items-start px-1.5 relative overflow-hidden"
                     style={{ backgroundColor: preset.background }}
@@ -203,7 +213,7 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
                         : preset.shortName === 'List'
                           ? 'Numbered & bulleted framework'
                           : preset.shortName === 'Dark'
-                            ? 'Charcoal #121214 with crisp line'
+                            ? 'Charcoal #121214 · Switzer 500'
                             : preset.shortName === 'Excerpt'
                               ? 'Literary page & marker highlight'
                               : 'Cream grain & Gambarino serif'}
@@ -215,10 +225,10 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
           </div>
         </section>
 
-        {/* Photo Upload (shown prominently when Photo preset is active) */}
+        {/* Photo Upload */}
         {activePresetId === 'photo-palette' && (
           <section className="pt-1 border-t border-[#e5dfd5]">
-            <h3 className="text-[11px] font-semibold uppercase tracking-[0.09em] text-[#7a7367] mt-4 mb-2">
+            <h3 className="text-[11px] font-semibold uppercase tracking-[0.09em] text-[#7a7367] mt-3.5 mb-2">
               Cover Photograph
             </h3>
             <input
@@ -253,7 +263,7 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
 
         {/* Word-Level Highlighter */}
         <section className="pt-1 border-t border-[#e5dfd5]">
-          <div className="flex items-center justify-between mt-4 mb-2">
+          <div className="flex items-center justify-between mt-3.5 mb-2">
             <h3 className="text-[11px] font-semibold uppercase tracking-[0.09em] text-[#7a7367] inline-flex items-center gap-1.5">
               <Highlighter className="w-3 h-3" />
               <span>Highlighter Ink</span>
@@ -298,7 +308,7 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
 
         {/* Clean Metadata Toggles */}
         <section className="pt-1 border-t border-[#e5dfd5]">
-          <h3 className="text-[11px] font-semibold uppercase tracking-[0.09em] text-[#7a7367] mt-4 mb-2">
+          <h3 className="text-[11px] font-semibold uppercase tracking-[0.09em] text-[#7a7367] mt-3.5 mb-2">
             Card Details
           </h3>
           <div className="space-y-1.5">
@@ -338,32 +348,65 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
         </section>
       </div>
 
-      {/* Pinned Export Footer */}
-      <div className="p-4 border-t border-[#dfd9cf] bg-[#f5f2ec]">
-        <button
-          id="export-png-btn"
-          type="button"
-          onClick={onExportPng}
-          disabled={isExporting}
-          className="w-full h-10 rounded-md bg-[#1b1a18] text-[#f8f6f2] text-[13px] font-medium flex items-center justify-center gap-2 hover:bg-[#2f2c27] active:scale-[0.99] disabled:opacity-60 transition-all cursor-pointer shadow-xs"
-        >
-          {isExporting ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin" />
-              <span>Rendering 2x PNG…</span>
-            </>
-          ) : exportSuccess ? (
-            <>
-              <Check className="w-4 h-4 text-[#e9c44a]" />
-              <span>Saved PNG</span>
-            </>
-          ) : (
-            <>
-              <Download className="w-4 h-4" />
-              <span>Export PNG ({spec.exportWidth}px)</span>
-            </>
+      {/* Pinned Desktop Export Footer */}
+      <div className="hidden lg:flex flex-col gap-2 p-4 border-t border-[#dfd9cf] bg-[#f5f2ec]">
+        <div className="flex items-center gap-2">
+          {canCopyImage && (
+            <button
+              id="copy-image-btn"
+              type="button"
+              onClick={onCopyImage}
+              disabled={isCopying || isExporting}
+              className="h-10 px-3 rounded-md bg-white border border-[#cfc7b9] text-[#1b1a18] text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 hover:bg-[#efebe3] disabled:opacity-50 transition-colors cursor-pointer shrink-0"
+            >
+              {isCopying ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : copySuccess ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-[#2c6e49]" />
+                  <span>Copied</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Copy image</span>
+                </>
+              )}
+            </button>
           )}
-        </button>
+          <button
+            id="export-png-btn"
+            type="button"
+            onClick={onExportPng}
+            disabled={isExporting || isCopying}
+            className="flex-1 h-10 rounded-md bg-[#1b1a18] text-[#f8f6f2] text-[13px] font-medium flex items-center justify-center gap-2 hover:bg-[#2f2c27] active:scale-[0.99] disabled:opacity-60 transition-all cursor-pointer shadow-xs"
+          >
+            {isExporting ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Rendering…</span>
+              </>
+            ) : exportSuccess ? (
+              <>
+                <Check className="w-4 h-4 text-[#e9c44a]" />
+                <span>Saved PNG</span>
+              </>
+            ) : (
+              <>
+                <Download className="w-4 h-4" />
+                <span>Export PNG</span>
+              </>
+            )}
+          </button>
+        </div>
+        {lastExportLabel && (
+          <div
+            className="text-center text-[10.5px] text-[#7a7367] tabular-nums"
+            style={{ fontFamily: "'JetBrains Mono', monospace" }}
+          >
+            {lastExportLabel}
+          </div>
+        )}
       </div>
     </aside>
   );
