@@ -1,0 +1,34 @@
+[
+  {
+    "id": "ochre",
+    "name": "Ochre Ink",
+    "hex": "#E9C44A",
+    "lightOpacity": 0.44,
+    "darkOpacity": 0.34,
+    "swatchBorder": "#C9A12B"
+  },
+  {
+    "id": "terracotta",
+    "name": "Terracotta",
+    "hex": "#E28B73",
+    "lightOpacity": 0.38,
+    "darkOpacity": 0.34,
+    "swatchBorder": "#C06750"
+  },
+  {
+    "id": "sage",
+    "name": "Sage Mist",
+    "hex": "#8FB59B",
+    "lightOpacity": 0.42,
+    "darkOpacity": 0.32,
+    "swatchBorder": "#668E73"
+  },
+  {
+    "id": "slate",
+    "name": "Slate Sky",
+    "hex": "#85A9C4",
+    "lightOpacity": 0.38,
+    "darkOpacity": 0.34,
+    "swatchBorder": "#5D83A0"
+  }
+]

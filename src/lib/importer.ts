@@ -1,0 +1,929 @@
+import type { CoverImagePalette, EssayBlock, ImportedEssay } from '../types/folio.ts';
+
+const USER_AGENT =
+  'Mozilla/5.0 (compatible; FolioCard/0.1; +https://github.com/fhc-dev/folio-card)';
+
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const FETCH_TIMEOUT_MS = 12000;
+
+interface SubstackByline {
+  name?: string;
+  handle?: string;
+}
+
+interface SubstackPalette {
+  Vibrant?: { rgb?: number[]; hex?: string } | string;
+  DarkVibrant?: { rgb?: number[]; hex?: string } | string;
+  LightVibrant?: { rgb?: number[]; hex?: string } | string;
+  Muted?: { rgb?: number[]; hex?: string } | string;
+  DarkMuted?: { rgb?: number[]; hex?: string } | string;
+  LightMuted?: { rgb?: number[]; hex?: string } | string;
+  vibrant?: string;
+  darkVibrant?: string;
+  lightVibrant?: string;
+  muted?: string;
+  darkMuted?: string;
+  lightMuted?: string;
+  primary?: string;
+}
+
+interface SubstackPostPayload {
+  id?: number;
+  title?: string;
+  subtitle?: string;
+  body_html?: string;
+  truncated_body_text?: string;
+  description?: string;
+  cover_image?: string;
+  coverImagePalette?: SubstackPalette;
+  cover_image_palette?: SubstackPalette;
+  publishedBylines?: SubstackByline[];
+  bylines?: SubstackByline[];
+  post_date?: string;
+  audience?: string;
+  canonical_url?: string;
+  publication?: {
+    name?: string;
+    theme_var_color_links?: string;
+    author_name?: string;
+    custom_domain?: string;
+    subdomain?: string;
+  };
+}
+
+interface SubstackCommentPayload {
+  item?: {
+    comment?: {
+      id?: number;
+      body?: string;
+      body_json?: unknown;
+      date?: string;
+      name?: string;
+      handle?: string;
+      publication_name?: string;
+      attachments?: Array<{
+        type?: string;
+        imageUrl?: string;
+        url?: string;
+        title?: string;
+        description?: string;
+      }>;
+    };
+  };
+  comment?: {
+    id?: number;
+    body?: string;
+    date?: string;
+    name?: string;
+    handle?: string;
+    publication_name?: string;
+    attachments?: Array<{
+      type?: string;
+      imageUrl?: string;
+      url?: string;
+      title?: string;
+      description?: string;
+    }>;
+  };
+}
+
+export function isBlockedHost(hostname: string): boolean {
+  const host = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host) return true;
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host === '0.0.0.0' ||
+    host === '::1' ||
+    host.startsWith('fc') ||
+    host.startsWith('fd') ||
+    host.startsWith('fe80:')
+  ) {
+    return true;
+  }
+  const ipv4Match = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4Match) {
+    const [, aStr, bStr] = ipv4Match;
+    const a = Number(aStr);
+    const b = Number(bStr);
+    if (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 100 && b >= 64 && b <= 127)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function validatePublicUrl(rawUrl: string): URL {
+  const trimmed = rawUrl.trim();
+  const withProtocol = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  const parsed = new URL(withProtocol);
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('Only http and https URLs are supported.');
+  }
+  if (isBlockedHost(parsed.hostname)) {
+    throw new Error('Local or private network URLs are not allowed.');
+  }
+  return parsed;
+}
+
+async function fetchWithTimeout(url: string, init?: RequestInit): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    return await fetch(url, {
+      ...init,
+      redirect: 'follow',
+      signal: controller.signal,
+      headers: {
+        'User-Agent': USER_AGENT,
+        Accept: 'application/json, text/html, application/xml, text/xml;q=0.9, */*;q=0.8',
+        ...(init?.headers ?? {}),
+      },
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function decodeHtmlEntities(input: string): string {
+  return input
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&rsquo;|&lsquo;/gi, "'")
+    .replace(/&rdquo;|&ldquo;/gi, '"')
+    .replace(/&mdash;/gi, '—')
+    .replace(/&ndash;/gi, '–')
+    .replace(/&hellip;/gi, '…')
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+      const code = parseInt(hex, 16);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&#(\d+);/g, (_, dec) => {
+      const code = parseInt(dec, 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+    });
+}
+
+export function stripHtml(input: string): string {
+  return decodeHtmlEntities(
+    input
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<br\s*\/?>/gi, ' ')
+      .replace(/<\/(p|div|li|h[1-6]|blockquote)>/gi, ' ')
+      .replace(/<[^>]+>/g, '')
+  )
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function rgbToHex(rgb: number[]): string | undefined {
+  if (rgb.length < 3) return undefined;
+  const toHex = (n: number) =>
+    Math.max(0, Math.min(255, Math.round(n)))
+      .toString(16)
+      .padStart(2, '0');
+  return `#${toHex(rgb[0])}${toHex(rgb[1])}${toHex(rgb[2])}`;
+}
+
+function extractColorValue(val: unknown): string | undefined {
+  if (typeof val === 'string') {
+    const t = val.trim();
+    if (/^#[0-9a-f]{3,8}$/i.test(t)) return t;
+    const rgbMatch = t.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+    if (rgbMatch) return rgbToHex([Number(rgbMatch[1]), Number(rgbMatch[2]), Number(rgbMatch[3])]);
+  }
+  if (val && typeof val === 'object') {
+    const obj = val as { hex?: unknown; rgb?: unknown };
+    if (typeof obj.hex === 'string' && /^#[0-9a-f]{3,8}$/i.test(obj.hex)) return obj.hex;
+    if (Array.isArray(obj.rgb) && obj.rgb.length >= 3) {
+      return rgbToHex(obj.rgb.map(Number));
+    }
+  }
+  return undefined;
+}
+
+function normalizePalette(raw?: SubstackPalette | null): CoverImagePalette | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const palette: CoverImagePalette = {
+    vibrant: extractColorValue(raw.vibrant ?? raw.Vibrant),
+    darkVibrant: extractColorValue(raw.darkVibrant ?? raw.DarkVibrant),
+    lightVibrant: extractColorValue(raw.lightVibrant ?? raw.LightVibrant),
+    muted: extractColorValue(raw.muted ?? raw.Muted),
+    darkMuted: extractColorValue(raw.darkMuted ?? raw.DarkMuted),
+    lightMuted: extractColorValue(raw.lightMuted ?? raw.LightMuted),
+    primary: extractColorValue(raw.primary),
+  };
+  const hasAny = Object.values(palette).some(Boolean);
+  return hasAny ? palette : undefined;
+}
+
+/** Skip common Substack/newsletter boilerplate CTA blocks. */
+function isBoilerplate(text: string): boolean {
+  const lower = text.toLowerCase();
+  if (lower.length < 18) return true;
+  const patterns = [
+    /^subscribe( now)?$/i,
+    /^share this post$/i,
+    /^leave a comment$/i,
+    /^thanks for reading\b.*subscribe/i,
+    /^read more from\b/i,
+    /^photo by\s/i,
+    /^click here to\b/i,
+    /^already a subscriber\?/i,
+  ];
+  return patterns.some((re) => re.test(lower));
+}
+
+export function extractBlocksFromHtml(html: string): EssayBlock[] {
+  if (!html) return [];
+
+  // Strip noise containers first
+  let cleaned = html
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<style[\s\S]*?<\/style>/gi, '')
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, '')
+    .replace(/<svg[\s\S]*?<\/svg>/gi, '')
+    .replace(/<figure[\s\S]*?<\/figure>/gi, '')
+    .replace(/<div[^>]*class="[^"]*(?:subscription-widget|button-wrapper|captioned-image-container|paywall|post-footer|share-dialog|subscribe-widget|footnote)[^"]*"[^>]*>[\s\S]*?<\/div>/gi, '');
+
+  const blocks: EssayBlock[] = [];
+  const seen = new Set<string>();
+  let pCount = 0;
+  let qCount = 0;
+  let lCount = 0;
+
+  // Ordered single-pass extraction for blockquotes, lists, and paragraphs
+  const blockRegex = /<(blockquote|ol|ul|p)(\s[^>]*)?>([\s\S]*?)<\/\1>/gi;
+  let match: RegExpExecArray | null;
+
+  while ((match = blockRegex.exec(cleaned)) !== null) {
+    const tag = match[1].toLowerCase();
+    const inner = match[3];
+
+    if (tag === 'ol' || tag === 'ul') {
+      const items: string[] = [];
+      const liRegex = /<li(?:\s[^>]*)?>([\s\S]*?)<\/li>/gi;
+      let liMatch: RegExpExecArray | null;
+      while ((liMatch = liRegex.exec(inner)) !== null) {
+        const text = stripHtml(liMatch[1]);
+        if (text.length >= 6 && !isBoilerplate(text)) {
+          items.push(text);
+        }
+      }
+      if (items.length >= 2) {
+        const key = `list:${items.join('|').slice(0, 140)}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          lCount += 1;
+          blocks.push({
+            id: `b-l-${lCount}`,
+            type: 'list',
+            ordered: tag === 'ol',
+            label: `${tag === 'ol' ? 'Numbered List' : 'List'} · ${items.length} items`,
+            text: items.join('\n'),
+            items: items.slice(0, 7),
+          });
+        }
+      }
+      continue;
+    }
+
+    const text = stripHtml(inner);
+    if (!text || isBoilerplate(text)) continue;
+
+    // Avoid duplicating blockquote inner <p> tags (regex already consumed the blockquote block)
+    const key = text.slice(0, 160).toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    if (tag === 'blockquote') {
+      qCount += 1;
+      blocks.push({
+        id: `b-q-${qCount}`,
+        type: 'quote',
+        label: qCount === 1 ? 'Pull Quote' : `Pull Quote ${qCount}`,
+        text,
+      });
+    } else if (tag === 'p' && text.length >= 28 && text.length <= 900) {
+      pCount += 1;
+      blocks.push({
+        id: `b-p-${pCount}`,
+        type: 'paragraph',
+        label: `Paragraph ${pCount}`,
+        text,
+      });
+    }
+  }
+
+  return blocks.slice(0, 48);
+}
+
+function getMetaContent(html: string, names: string[]): string | undefined {
+  for (const name of names) {
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re1 = new RegExp(
+      `<meta[^>]+(?:property|name)=["']${escaped}["'][^>]+content=["']([^"']+)["']`,
+      'i'
+    );
+    const m1 = html.match(re1);
+    if (m1?.[1]) return decodeHtmlEntities(m1[1]).trim();
+
+    const re2 = new RegExp(
+      `<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']${escaped}["']`,
+      'i'
+    );
+    const m2 = html.match(re2);
+    if (m2?.[1]) return decodeHtmlEntities(m2[1]).trim();
+  }
+  return undefined;
+}
+
+function extractJsonLd(html: string): Record<string, unknown>[] {
+  const results: Record<string, unknown>[] = [];
+  const scriptRegex = /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = scriptRegex.exec(html)) !== null) {
+    try {
+      const parsed = JSON.parse(match[1].trim());
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          if (item && typeof item === 'object') results.push(item as Record<string, unknown>);
+        }
+      } else if (parsed && typeof parsed === 'object') {
+        const obj = parsed as Record<string, unknown>;
+        if (Array.isArray(obj['@graph'])) {
+          for (const item of obj['@graph']) {
+            if (item && typeof item === 'object') results.push(item as Record<string, unknown>);
+          }
+        } else {
+          results.push(obj);
+        }
+      }
+    } catch {
+      // ignore malformed ld+json
+    }
+  }
+  return results;
+}
+
+function extractHtmlMetadata(html: string): {
+  title?: string;
+  subtitle?: string;
+  publication?: string;
+  author?: string;
+  coverImage?: string;
+  accentColor?: string;
+  articleBody?: string;
+  publishedAt?: string;
+} {
+  const jsonLdItems = extractJsonLd(html);
+  const articleLd = jsonLdItems.find((item) => {
+    const t = String(item['@type'] ?? '').toLowerCase();
+    return t.includes('article') || t.includes('blogposting') || t.includes('newsarticle');
+  });
+
+  const authorLd = articleLd?.author;
+  let ldAuthorName: string | undefined;
+  if (typeof authorLd === 'string') {
+    ldAuthorName = authorLd;
+  } else if (Array.isArray(authorLd) && authorLd[0] && typeof authorLd[0] === 'object') {
+    ldAuthorName = String((authorLd[0] as Record<string, unknown>).name ?? '');
+  } else if (authorLd && typeof authorLd === 'object') {
+    ldAuthorName = String((authorLd as Record<string, unknown>).name ?? '');
+  }
+
+  const publisherLd = articleLd?.publisher as Record<string, unknown> | undefined;
+  const ldPublisherName =
+    publisherLd && typeof publisherLd.name === 'string' ? publisherLd.name : undefined;
+
+  const titleTagMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const rawTitleTag = titleTagMatch?.[1] ? stripHtml(titleTagMatch[1]) : undefined;
+
+  const accentFromCss =
+    html.match(/--print_pop:\s*(#[0-9a-f]{3,6})/i)?.[1] ??
+    html.match(/--cover_print_primary:\s*(#[0-9a-f]{3,6})/i)?.[1] ??
+    html.match(/--accent:\s*(#[0-9a-f]{3,6})/i)?.[1] ??
+    getMetaContent(html, ['theme-color']);
+
+  const imageLd = articleLd?.image;
+  let ldImage: string | undefined;
+  if (typeof imageLd === 'string') {
+    ldImage = imageLd;
+  } else if (Array.isArray(imageLd) && typeof imageLd[0] === 'string') {
+    ldImage = imageLd[0];
+  } else if (imageLd && typeof imageLd === 'object' && typeof (imageLd as Record<string, unknown>).url === 'string') {
+    ldImage = String((imageLd as Record<string, unknown>).url);
+  }
+
+  const title =
+    (typeof articleLd?.headline === 'string' ? articleLd.headline : undefined) ??
+    getMetaContent(html, ['og:title', 'twitter:title']) ??
+    rawTitleTag;
+
+  const subtitle =
+    (typeof articleLd?.description === 'string' ? articleLd.description : undefined) ??
+    getMetaContent(html, ['og:description', 'description', 'twitter:description']);
+
+  const publication =
+    ldPublisherName ?? getMetaContent(html, ['og:site_name', 'application-name']);
+
+  const author =
+    ldAuthorName ||
+    getMetaContent(html, ['author', 'article:author', 'twitter:creator']);
+
+  const coverImage =
+    getMetaContent(html, ['og:image', 'twitter:image', 'twitter:image:src']) ?? ldImage;
+
+  const publishedAt =
+    (typeof articleLd?.datePublished === 'string' ? articleLd.datePublished : undefined) ??
+    getMetaContent(html, ['article:published_time']);
+
+  const articleBody =
+    typeof articleLd?.articleBody === 'string' ? articleLd.articleBody : undefined;
+
+  return {
+    title: title ? decodeHtmlEntities(title) : undefined,
+    subtitle: subtitle ? decodeHtmlEntities(subtitle) : undefined,
+    publication: publication ? decodeHtmlEntities(publication) : undefined,
+    author: author ? decodeHtmlEntities(author) : undefined,
+    coverImage,
+    accentColor: accentFromCss && /^#[0-9a-f]{3,6}$/i.test(accentFromCss) ? accentFromCss : undefined,
+    articleBody,
+    publishedAt,
+  };
+}
+
+function extractArticleHtml(html: string): string {
+  // Prefer Substack / Ghost / Beehiiv / semantic article containers
+  const patterns = [
+    /<div[^>]*class="[^"]*\bbody\s+markup\b[^"]*"[^>]*>([\s\S]*?)<\/div>\s*<div[^>]*class="[^"]*(?:post-footer|visibility-check|paywall)/i,
+    /<article[^>]*>([\s\S]*?)<\/article>/i,
+    /<main[^>]*>([\s\S]*?)<\/main>/i,
+  ];
+  for (const re of patterns) {
+    const m = html.match(re);
+    if (m?.[1] && m[1].length > 200) return m[1];
+  }
+  const bodyMatch = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+  return bodyMatch?.[1] ?? html;
+}
+
+function extractBlocksFromPlainText(text: string): EssayBlock[] {
+  const blocks: EssayBlock[] = [];
+  const paragraphs = text
+    .split(/\n{2,}/)
+    .map((p) => p.replace(/\s+/g, ' ').trim())
+    .filter((p) => p.length >= 20);
+  paragraphs.slice(0, 24).forEach((p, i) => {
+    blocks.push({
+      id: `b-t-${i + 1}`,
+      type: 'paragraph',
+      label: `Paragraph ${i + 1}`,
+      text: p,
+    });
+  });
+  return blocks;
+}
+
+function extractSubstackNoteId(url: URL): string | null {
+  const match =
+    url.pathname.match(/\/note\/c-(\d+)/i) ??
+    url.pathname.match(/\/reader\/comment\/(\d+)/i) ??
+    url.pathname.match(/\/comments\/(\d+)/i);
+  return match?.[1] ?? null;
+}
+
+function extractSubstackSlug(url: URL): string | null {
+  const match = url.pathname.match(/\/p\/([^/?#]+)/i);
+  return match?.[1] ?? null;
+}
+
+function extractSubstackInboxPost(url: URL): string | null {
+  const match = url.pathname.match(/\/inbox\/post\/(\d+)/i);
+  return match?.[1] ?? null;
+}
+
+function humanizeHost(hostname: string): string {
+  const clean = hostname.replace(/^www\./i, '').replace(/\.substack\.com$/i, '');
+  const base = clean.split('.')[0] ?? clean;
+  return base
+    .split(/[-_]+/)
+    .filter(Boolean)
+    .map((s) => s.charAt(0).toUpperCase() + s.slice(1))
+    .join(' ');
+}
+
+function parseRssForPost(xml: string, targetSlug?: string): {
+  title?: string;
+  subtitle?: string;
+  author?: string;
+  publication?: string;
+  publishedAt?: string;
+  contentHtml?: string;
+  coverImage?: string;
+} | null {
+  const channelTitle = xml.match(/<channel>[\s\S]*?<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/i)?.[1];
+  const itemRegex = /<item>([\s\S]*?)<\/item>/gi;
+  let match: RegExpExecArray | null;
+  let firstItem: string | null = null;
+
+  while ((match = itemRegex.exec(xml)) !== null) {
+    const itemXml = match[1];
+    if (!firstItem) firstItem = itemXml;
+    const link = itemXml.match(/<link>([\s\S]*?)<\/link>/i)?.[1] ?? '';
+    if (!targetSlug || link.includes(targetSlug)) {
+      const title = itemXml.match(/<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/i)?.[1];
+      const description = itemXml.match(/<description>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/description>/i)?.[1];
+      const content = itemXml.match(/<content:encoded>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/content:encoded>/i)?.[1];
+      const author = itemXml.match(/<dc:creator>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/dc:creator>/i)?.[1];
+      const pubDate = itemXml.match(/<pubDate>([\s\S]*?)<\/pubDate>/i)?.[1];
+      const enclosure = itemXml.match(/<enclosure[^>]+url=["']([^"']+)["']/i)?.[1];
+      return {
+        title: title ? stripHtml(title) : undefined,
+        subtitle: description ? stripHtml(description) : undefined,
+        author: author ? stripHtml(author) : undefined,
+        publication: channelTitle ? stripHtml(channelTitle) : undefined,
+        publishedAt: pubDate?.trim(),
+        contentHtml: content ?? description,
+        coverImage: enclosure,
+      };
+    }
+  }
+
+  if (firstItem && !targetSlug) {
+    const title = firstItem.match(/<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/i)?.[1];
+    const content = firstItem.match(/<content:encoded>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/content:encoded>/i)?.[1];
+    return {
+      title: title ? stripHtml(title) : undefined,
+      publication: channelTitle ? stripHtml(channelTitle) : undefined,
+      contentHtml: content,
+    };
+  }
+  return null;
+}
+
+async function importSubstackNote(url: URL, commentId: string): Promise<ImportedEssay> {
+  const endpoints = [
+    `https://substack.com/api/v1/reader/comment/${commentId}`,
+    `${url.origin}/api/v1/reader/comment/${commentId}`,
+  ];
+
+  let payload: SubstackCommentPayload | null = null;
+  for (const endpoint of endpoints) {
+    try {
+      const res = await fetchWithTimeout(endpoint, { headers: { Accept: 'application/json' } });
+      if (res.ok) {
+        payload = (await res.json()) as SubstackCommentPayload;
+        break;
+      }
+    } catch {
+      // try next endpoint
+    }
+  }
+
+  const comment = payload?.item?.comment ?? payload?.comment;
+  if (!comment?.body) {
+    throw new Error('Could not fetch this Substack Note. It may be private or deleted.');
+  }
+
+  const bodyText = comment.body.trim();
+  const paragraphs = bodyText
+    .split(/\n{2,}/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const blocks: EssayBlock[] = [
+    {
+      id: `note-full`,
+      type: bodyText.length < 240 ? 'quote' : 'paragraph',
+      label: 'Full Note',
+      text: bodyText,
+    },
+  ];
+  if (paragraphs.length > 1) {
+    paragraphs.forEach((p, idx) => {
+      if (p.length >= 16) {
+        blocks.push({
+          id: `note-p-${idx + 1}`,
+          type: 'paragraph',
+          label: `Paragraph ${idx + 1}`,
+          text: p,
+        });
+      }
+    });
+  }
+
+  const firstImage = comment.attachments?.find((a) => a.imageUrl)?.imageUrl;
+
+  return {
+    sourceUrl: url.toString(),
+    sourceType: 'substack-note',
+    title: 'Substack Note',
+    publication: comment.publication_name || 'Substack Notes',
+    author: comment.name || comment.handle || 'Substack Writer',
+    authorHandle: comment.handle ? `@${comment.handle}` : undefined,
+    publishedAt: comment.date,
+    coverImage: firstImage,
+    blocks,
+  };
+}
+
+async function importFromUrl(rawUrl: string): Promise<ImportedEssay> {
+  const url = validatePublicUrl(rawUrl);
+  const warnings: string[] = [];
+
+  // 1. Check Substack Notes
+  const noteId = extractSubstackNoteId(url);
+  if (noteId) {
+    return importSubstackNote(url, noteId);
+  }
+
+  const slug = extractSubstackSlug(url);
+  const isSubstackHost = url.hostname.endsWith('.substack.com');
+  const inboxPostId = extractSubstackInboxPost(url);
+
+  // 2. Try Substack JSON API (works for *.substack.com AND custom domains)
+  let postData: SubstackPostPayload | null = null;
+  if (slug) {
+    try {
+      const apiRes = await fetchWithTimeout(`${url.origin}/api/v1/posts/${encodeURIComponent(slug)}`, {
+        headers: { Accept: 'application/json' },
+      });
+      if (apiRes.ok) {
+        const contentType = apiRes.headers.get('content-type') ?? '';
+        if (contentType.includes('application/json')) {
+          postData = (await apiRes.json()) as SubstackPostPayload;
+        }
+      }
+    } catch {
+      // Fall through to HTML/RSS
+    }
+  } else if (inboxPostId && isSubstackHost) {
+    warnings.push('Substack inbox URLs work best with the public post permalink (/p/slug).');
+  }
+
+  // 3. Always try HTML metadata enrichment when Substack JSON succeeded OR as primary parser for Ghost/Beehiiv/generic
+  let html = '';
+  let htmlMeta: ReturnType<typeof extractHtmlMetadata> = {};
+  try {
+    const htmlRes = await fetchWithTimeout(url.toString(), {
+      headers: { Accept: 'text/html,application/xhtml+xml' },
+    });
+    if (htmlRes.ok) {
+      const contentType = htmlRes.headers.get('content-type') ?? '';
+      if (contentType.includes('text/html') || contentType.includes('xhtml')) {
+        html = await htmlRes.text();
+        htmlMeta = extractHtmlMetadata(html);
+      }
+    }
+  } catch {
+    // Non-fatal if we already got postData
+  }
+
+  if (postData && (postData.title || postData.body_html || postData.truncated_body_text)) {
+    const rawBody = postData.body_html ?? '';
+    let blocks = extractBlocksFromHtml(rawBody);
+
+    if (blocks.length === 0 && postData.truncated_body_text) {
+      blocks = extractBlocksFromPlainText(postData.truncated_body_text);
+    }
+
+    if (blocks.length === 0 && postData.subtitle) {
+      blocks = [
+        {
+          id: 'b-sub-1',
+          type: 'quote',
+          label: 'Subtitle',
+          text: postData.subtitle,
+        },
+      ];
+    }
+
+    if (postData.audience === 'only_paid' || postData.audience === 'founding') {
+      warnings.push(
+        'This post is marked paid/founding. Showing the public preview — use the Paste Text tab to turn private passages into cards.'
+      );
+    }
+
+    const bylines = postData.publishedBylines ?? postData.bylines ?? [];
+    const primaryAuthor = bylines[0];
+    const palette = normalizePalette(postData.coverImagePalette ?? postData.cover_image_palette);
+
+    return {
+      sourceUrl: postData.canonical_url || url.toString(),
+      sourceType: 'substack-post',
+      title: postData.title || htmlMeta.title || 'Untitled Essay',
+      subtitle: postData.subtitle || htmlMeta.subtitle,
+      publication:
+        postData.publication?.name ||
+        htmlMeta.publication ||
+        humanizeHost(url.hostname),
+      author:
+        primaryAuthor?.name ||
+        postData.publication?.author_name ||
+        htmlMeta.author ||
+        humanizeHost(url.hostname),
+      authorHandle: primaryAuthor?.handle ? `@${primaryAuthor.handle}` : undefined,
+      publishedAt: postData.post_date || htmlMeta.publishedAt,
+      audience: postData.audience,
+      accentColor: postData.publication?.theme_var_color_links || htmlMeta.accentColor,
+      coverImage: postData.cover_image || htmlMeta.coverImage,
+      coverImagePalette: palette,
+      blocks,
+      warnings: warnings.length > 0 ? warnings : undefined,
+    };
+  }
+
+  // 4. Generic Ghost / Beehiiv / Blog HTML extraction
+  if (html) {
+    const articleHtml = extractArticleHtml(html);
+    let blocks = extractBlocksFromHtml(articleHtml);
+    if (blocks.length === 0 && htmlMeta.articleBody) {
+      blocks = extractBlocksFromPlainText(htmlMeta.articleBody);
+    }
+
+    if (blocks.length > 0) {
+      return {
+        sourceUrl: url.toString(),
+        sourceType: 'article',
+        title: htmlMeta.title || 'Untitled Article',
+        subtitle: htmlMeta.subtitle,
+        publication: htmlMeta.publication || humanizeHost(url.hostname),
+        author: htmlMeta.author || htmlMeta.publication || humanizeHost(url.hostname),
+        publishedAt: htmlMeta.publishedAt,
+        accentColor: htmlMeta.accentColor,
+        coverImage: htmlMeta.coverImage,
+        blocks,
+        warnings: warnings.length > 0 ? warnings : undefined,
+      };
+    }
+  }
+
+  // 5. Fallback to RSS /feed
+  try {
+    const rssRes = await fetchWithTimeout(`${url.origin}/feed`, {
+      headers: { Accept: 'application/rss+xml, application/xml, text/xml' },
+    });
+    if (rssRes.ok) {
+      const xml = await rssRes.text();
+      const rssItem = parseRssForPost(xml, slug ?? undefined);
+      if (rssItem && rssItem.contentHtml) {
+        const blocks = extractBlocksFromHtml(rssItem.contentHtml);
+        if (blocks.length > 0) {
+          return {
+            sourceUrl: url.toString(),
+            sourceType: 'rss',
+            title: rssItem.title || htmlMeta.title || 'Imported Post',
+            subtitle: rssItem.subtitle || htmlMeta.subtitle,
+            publication: rssItem.publication || htmlMeta.publication || humanizeHost(url.hostname),
+            author: rssItem.author || htmlMeta.author || humanizeHost(url.hostname),
+            publishedAt: rssItem.publishedAt || htmlMeta.publishedAt,
+            accentColor: htmlMeta.accentColor,
+            coverImage: rssItem.coverImage || htmlMeta.coverImage,
+            blocks,
+            warnings: ['Imported via RSS /feed fallback.'],
+          };
+        }
+      }
+    }
+  } catch {
+    // ignore RSS fallback errors
+  }
+
+  throw new Error(
+    'Could not extract essay text from that URL. If it is behind a paywall or blocks automated requests, copy the text into the Paste Text tab.'
+  );
+}
+
+async function handleImageProxy(imageUrlRaw: string): Promise<Response> {
+  const imageUrl = validatePublicUrl(imageUrlRaw);
+  const res = await fetchWithTimeout(imageUrl.toString(), {
+    headers: { Accept: 'image/*,*/*;q=0.8' },
+  });
+  if (!res.ok) {
+    return new Response(JSON.stringify({ error: `Image fetch failed (${res.status})` }), {
+      status: 502,
+      headers: {
+        'Content-Type': 'application/json',
+        'Access-Control-Allow-Origin': '*',
+      },
+    });
+  }
+
+  const contentType = res.headers.get('content-type') ?? '';
+  if (!contentType.startsWith('image/')) {
+    return new Response(JSON.stringify({ error: 'Target URL did not return an image.' }), {
+      status: 415,
+      headers: {
+        'Content-Type': 'application/json',
+        'Access-Control-Allow-Origin': '*',
+      },
+    });
+  }
+
+  const bytes = await res.arrayBuffer();
+  if (bytes.byteLength > MAX_IMAGE_BYTES) {
+    return new Response(JSON.stringify({ error: 'Image exceeds 10 MB limit.' }), {
+      status: 413,
+      headers: {
+        'Content-Type': 'application/json',
+        'Access-Control-Allow-Origin': '*',
+      },
+    });
+  }
+
+  return new Response(bytes, {
+    status: 200,
+    headers: {
+      'Content-Type': contentType,
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'public, max-age=86400',
+    },
+  });
+}
+
+/**
+ * Shared Web-API Request handler used by both:
+ *  - Cloudflare Pages Function (`functions/api/import.ts`)
+ *  - Vite dev server middleware (`vite.config.ts`)
+ */
+export async function handleImportRequest(request: Request): Promise<Response> {
+  if (request.method === 'OPTIONS') {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type',
+      },
+    });
+  }
+
+  const reqUrl = new URL(request.url);
+  const imageParam = reqUrl.searchParams.get('image');
+  if (imageParam) {
+    try {
+      return await handleImageProxy(imageParam);
+    } catch (err) {
+      return new Response(
+        JSON.stringify({ error: err instanceof Error ? err.message : 'Invalid image URL' }),
+        {
+          status: 400,
+          headers: {
+            'Content-Type': 'application/json',
+            'Access-Control-Allow-Origin': '*',
+          },
+        }
+      );
+    }
+  }
+
+  const targetUrl = reqUrl.searchParams.get('url');
+  if (!targetUrl) {
+    return new Response(
+      JSON.stringify({ error: 'Missing required ?url= query parameter.' }),
+      {
+        status: 400,
+        headers: {
+          'Content-Type': 'application/json',
+          'Access-Control-Allow-Origin': '*',
+        },
+      }
+    );
+  }
+
+  try {
+    const essay = await importFromUrl(targetUrl);
+    return new Response(JSON.stringify(essay), {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Access-Control-Allow-Origin': '*',
+        'Cache-Control': 'public, max-age=300',
+      },
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Failed to import URL.';
+    return new Response(JSON.stringify({ error: message }), {
+      status: 422,
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Access-Control-Allow-Origin': '*',
+      },
+    });
+  }
+}
