@@ -149,6 +149,49 @@ describe('extractBlocksFromHtml, junk classification & code blocks (Fixes 5 & 8)
     ).toBe(true);
     expect(classifyJunkBlock('Similar to cats, really. Quiet, clumsy, vegan cats.').junk).toBe(false);
   });
+
+  it('keeps content-bearing paragraphs ending in ":" in the main list (false positives 1-4)', () => {
+    const falsePositives = [
+      'Rabbits like to chew electrical cords. This is dangerous for the rabbit and for your house. One way to protect your cords is to put them behind a fenced-off area:',
+      'Even if we take Rossi at his word and there are as-yet-unnamed programs out there that are reliable and effective, the question still remains: why aren’t there more of them? Why do so many of our best-laid plans end up like this:',
+      'In this way, I think the illusion of control may be another triple-decker fallacy, much like the one I described in Bamboozle Me, Daddy:',
+      'The release is overshadowed by Anthropic’s recent announcement of new restrictions on how their models can be used, best expressed in this tweet by Anthropic co-founder Sam McCandlish:',
+    ];
+    for (const text of falsePositives) {
+      expect(classifyJunkBlock(text).junk, `expected main-list keep for: ${text}`).toBe(false);
+    }
+    const longRossi =
+      'In 1987, the sociologist Peter Rossi wrote a tongue-in-cheek paper that accidentally became his intellectual legacy. He would later refer to it as “far from being one of my favorites” and “the source of considerable embarrassment”, and yet it’s the only thing of his that I’ve ever read or even heard of. It was called “The Iron Law of Evaluation” and other metallic rules, and it contained these laws (lightly paraphrased):';
+    expect(classifyJunkBlock(longRossi).junk).toBe(false);
+  });
+
+  it('still flags short introductory lead-ins and short media pointers ending in ":"', () => {
+    const realLeadIns = [
+      'Here was my setup when I had two rabbits:',
+      'That having been said, without further ado:',
+      'Here are the three basic rabbit arrangements that I think are OK:',
+      'B) Pen: You can keep your rabbit in an “exercise pen“:',
+      'Hay goes in a hay feeder:',
+      'Most of those are left-coded failures, so here are some right-coded failures:',
+      'As Seneca put it nearly 2,000 years ago:',
+      'Other times an academic made a joke that went on to become their most prominent work:',
+      'I wrote a book! It’s called The Strangest Idea in the World and you can get it here and looks like this:',
+      'If you’re in the UK, you can get it here and it looks like this:',
+      'Plus, I’m extremely pleased with how the look of the book turned out. Take a look at some of these pages:',
+      'I ran this prompt in the Claude iPhone app, using Opus 5.6 at Medium effort level:',
+      'I ramped the effort level up to Max and ran this prompt (used previously with GPT-6.3 Astra):',
+      'Claude cranked for 50 minutes and made this (here’s the shared transcript):',
+      'Claude was at a disadvantage against GPT-6.3 Astra here for a couple of reasons:',
+      'Meanwhile Anthropic’s Alex Albert ran his own variant:',
+      'The video Opus 5.6 produced is pretty special:',
+      'Two new plugins for Datasette Advent today:',
+      'In an essay attacking some of my least favorite AI tropes, I wrote:',
+      'Put more starkly, there are three options:',
+    ];
+    for (const text of realLeadIns) {
+      expect(classifyJunkBlock(text).junk, `expected filtered lead-in for: ${text}`).toBe(true);
+    }
+  });
 });
 
 describe('paste metadata defaults (Fix 4)', () => {

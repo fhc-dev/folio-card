@@ -352,9 +352,18 @@ export function classifyJunkBlock(
     return { junk: true, reason: 'Caption' };
   }
 
-  // Dangling lead-in ending in ':'
-  if (trimmed.endsWith(':') && trimmed.length <= 240) {
-    return { junk: true, reason: 'Lead-in' };
+  // Short introductory lead-in ending in ':'
+  if (trimmed.endsWith(':')) {
+    const sentences = trimmed.split(/[.!?]+(?:\s+|$)/).filter(Boolean);
+    const isSingleShortLeadIn = sentences.length === 1 && trimmed.length <= 120;
+    const isShortMediaPointer =
+      trimmed.length <= 115 &&
+      /\b(?:looks?\s+like\s+this|take\s+a\s+look\s+at\s+(?:some\s+of\s+)?these(?:\s+\w+){0,2})\s*:$/i.test(
+        trimmed
+      );
+    if (isSingleShortLeadIn || isShortMediaPointer) {
+      return { junk: true, reason: 'Lead-in' };
+    }
   }
 
   return { junk: false };
