@@ -11,6 +11,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "fflate": "^0.8.4",
     "html-to-image": "^1.11.13",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",

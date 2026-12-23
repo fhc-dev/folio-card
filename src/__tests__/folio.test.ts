@@ -7,9 +7,21 @@ import {
   stripHtml,
   validatePublicUrl,
 } from '../lib/importer';
+import { buildSetEntryFilename } from '../lib/batchExport';
+import {
+  applyBrandKit,
+  DEFAULT_BRAND_KIT,
+  loadBrandKit,
+  loadPreferences,
+  normalizeHexColor,
+  saveBrandKit,
+  savePreferences,
+  validateBrandKit,
+  validatePreferences,
+} from '../lib/studioStorage';
 import { parsePastedWriting } from '../lib/textParser';
 import { getAutoFitBounds } from '../lib/typography';
-import type { EssayBlock } from '../types/folio';
+import type { EssayBlock, ImportedEssay } from '../types/folio';
 
 describe('importer URL & SSRF validation', () => {
   it('blocks loopback, private RFC1918, link-local, and local hostnames', () => {
@@ -287,5 +299,217 @@ describe('default block scoring (Fix 6)', () => {
     expect(getAutoFitBounds('16:9', 'list', false).max).toBeGreaterThanOrEqual(96);
     expect(getAutoFitBounds('16:9', 'dark', false).max).toBeGreaterThanOrEqual(118);
     expect(getAutoFitBounds('16:9', 'paper', false).max).toBeGreaterThanOrEqual(124);
+  });
+});
+
+function createMemoryStorage(): Storage {
+  const store = new Map<string, string>();
+  return {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(key: string) {
+      return store.has(key) ? store.get(key)! : null;
+    },
+    key(index: number) {
+      return Array.from(store.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      store.delete(key);
+    },
+    setItem(key: string, value: string) {
+      store.set(key, value);
+    },
+  };
+}
+
+describe('brand kit validation & application', () => {
+  const sampleEssay: ImportedEssay = {
+    sourceUrl: 'https://example.substack.com/p/test',
+    sourceType: 'substack-post',
+    title: 'Sample Title',
+    publication: 'Source Pub',
+    author: 'Source Author',
+    authorHandle: '@source',
+    accentColor: '#123456',
+    blocks: [{ id: 'b1', type: 'paragraph', text: 'Verbatim author words.' }],
+  };
+
+  it('validates strict 6-digit hex colors and ignores invalid input', () => {
+    expect(normalizeHexColor('#a34a32')).toBe('#A34A32');
+    expect(normalizeHexColor('2c4a3e')).toBe('#2C4A3E');
+    expect(normalizeHexColor('#fff')).toBeNull();
+    expect(normalizeHexColor('#12345678')).toBeNull();
+    expect(normalizeHexColor('red')).toBeNull();
+    expect(normalizeHexColor('  ')).toBeNull();
+    expect(normalizeHexColor('#zzzzzz')).toBeNull();
+  });
+
+  it('leaves essay untouched when disabled or fields are empty, and never mutates input', () => {
+    const disabled = applyBrandKit(sampleEssay, {
+      enabled: false,
+      name: 'Brand Author',
+      handle: '@brand',
+      publication: 'Brand Pub',
+      accentColor: '#AA5533',
+    });
+    expect(disabled).toEqual(sampleEssay);
+
+    const partial = applyBrandKit(sampleEssay, {
+      enabled: true,
+      name: 'Brand Author',
+      handle: '   ',
+      publication: '',
+      accentColor: 'not-a-hex',
+    });
+    expect(partial.author).toBe('Brand Author');
+    expect(partial.authorHandle).toBe('@source');
+    expect(partial.publication).toBe('Source Pub');
+    expect(partial.accentColor).toBe('#123456');
+    expect(partial).not.toBe(sampleEssay);
+    // Input essay must remain strictly unmutated
+    expect(sampleEssay.author).toBe('Source Author');
+    expect(sampleEssay.accentColor).toBe('#123456');
+  });
+
+  it('overrides pasted and imported metadata when enabled with valid values', () => {
+    const pasted: ImportedEssay = {
+      sourceUrl: 'pasted://local',
+      sourceType: 'paste',
+      title: '',
+      publication: 'Drafts',
+      author: 'Paste Author',
+      blocks: [{ id: 'p1', type: 'paragraph', text: 'Original words stay identical.' }],
+    };
+    const branded = applyBrandKit(pasted, {
+      enabled: true,
+      name: 'Studio Owner',
+      handle: '@owner',
+      publication: 'My Newsletter',
+      accentColor: '2C4A3E',
+    });
+    expect(branded.author).toBe('Studio Owner');
+    expect(branded.authorHandle).toBe('@owner');
+    expect(branded.publication).toBe('My Newsletter');
+    expect(branded.accentColor).toBe('#2C4A3E');
+    expect(branded.blocks).toBe(pasted.blocks);
+    expect(pasted.author).toBe('Paste Author');
+  });
+
+  it('sanitizes stored brand kit and handles throwing storage safely', () => {
+    expect(
+      validateBrandKit({
+        enabled: true,
+        name: 'Ada',
+        handle: 123,
+        publication: 'Notes',
+        accentColor: '#fff',
+      })
+    ).toEqual({
+      enabled: true,
+      name: 'Ada',
+      handle: '',
+      publication: 'Notes',
+      accentColor: '',
+    });
+
+    const mem = createMemoryStorage();
+    expect(
+      saveBrandKit(
+        { enabled: true, name: 'Ada', handle: '@ada', publication: 'Notes', accentColor: '#a34a32' },
+        mem
+      )
+    ).toBe(true);
+    expect(loadBrandKit(mem)).toEqual({
+      enabled: true,
+      name: 'Ada',
+      handle: '@ada',
+      publication: 'Notes',
+      accentColor: '#A34A32',
+    });
+
+    const throwingStorage = {
+      ...createMemoryStorage(),
+      getItem: () => {
+        throw new Error('SecurityError');
+      },
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+    } as Storage;
+    expect(loadBrandKit(throwingStorage)).toEqual(DEFAULT_BRAND_KIT);
+    expect(saveBrandKit(DEFAULT_BRAND_KIT, throwingStorage)).toBe(false);
+  });
+});
+
+describe('remembered studio preferences & batch filenames', () => {
+  it('ignores unknown stored values and drops essay text, highlights, and photos', () => {
+    const sanitized = validatePreferences({
+      presetId: 'dark-tech-minimal',
+      ratio: '99:1',
+      showTitle: false,
+      showAuthor: 'yes',
+      showDate: true,
+      useSourceAccent: true,
+      activeHighlightColor: 'neon-purple',
+      essay: { title: 'Should not load' },
+      highlights: { 'b1::main::0': 'ochre' },
+      customPhotoUrl: 'data:image/png;base64,abc',
+    });
+    expect(sanitized).toEqual({
+      presetId: 'dark-tech-minimal',
+      showTitle: false,
+      showDate: true,
+      useSourceAccent: true,
+    });
+
+    const mem = createMemoryStorage();
+    expect(
+      savePreferences(
+        {
+          presetId: 'book-excerpt',
+          ratio: '4:5',
+          showTitle: true,
+          showAuthor: false,
+          showDate: false,
+          useSourceAccent: true,
+          activeHighlightColor: 'sage',
+        },
+        mem
+      )
+    ).toBe(true);
+    expect(loadPreferences(mem)).toEqual({
+      presetId: 'book-excerpt',
+      ratio: '4:5',
+      showTitle: true,
+      showAuthor: false,
+      showDate: false,
+      useSourceAccent: true,
+      activeHighlightColor: 'sage',
+    });
+
+    const throwingStorage = {
+      ...createMemoryStorage(),
+      getItem: () => {
+        throw new Error('SecurityError');
+      },
+      setItem: () => {
+        throw new Error('SecurityError');
+      },
+    } as Storage;
+    expect(loadPreferences(throwingStorage)).toEqual({});
+    expect(savePreferences({ ratio: '16:9' }, throwingStorage)).toBe(false);
+  });
+
+  it('formats card set zip filenames in padded essay order', () => {
+    expect(buildSetEntryFilename(0, 'My Great Essay!', 'editorial-paper', '4:5')).toBe(
+      '01-my-great-essay-editorial-paper-4x5-2x.png'
+    );
+    expect(buildSetEntryFilename(7, '', 'dark-tech-minimal', '16:9')).toBe(
+      '08-folio-card-dark-tech-minimal-16x9-2x.png'
+    );
   });
 });

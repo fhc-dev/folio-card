@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, Copy, Download, Highlighter, Loader2 } from 'lucide-react';
+import { Archive, Check, ChevronLeft, ChevronRight, Copy, Download, Highlighter, Loader2 } from 'lucide-react';
 import presetsData from './data/presets.json';
 import { SAMPLE_ESSAY, SAMPLE_INITIAL_HIGHLIGHTS } from './data/sampleEssay';
 import { BlockPicker } from './components/BlockPicker';
@@ -7,6 +7,15 @@ import { CardCanvas } from './components/CardCanvas';
 import { PasteModal } from './components/PasteModal';
 import { PresetInspector } from './components/PresetInspector';
 import { TopBar } from './components/TopBar';
+import {
+  ALL_EXPORT_RATIOS,
+  CARD_SET_MAX,
+  buildSetEntryFilename,
+  buildSingleFilename,
+  createZipBlob,
+  downloadBlob,
+  slugifyEssayTitle,
+} from './lib/batchExport';
 import { pickDefaultBlock } from './lib/blockScoring';
 import {
   copyCardPngToClipboard,
@@ -14,6 +23,15 @@ import {
   renderCardPngBlob,
   supportsClipboardImageCopy,
 } from './lib/exportPng';
+import {
+  applyBrandKit,
+  loadBrandKit,
+  loadPreferences,
+  normalizeHexColor,
+  saveBrandKit,
+  savePreferences,
+  type BrandKit,
+} from './lib/studioStorage';
 import {
   RATIO_SPECS,
   type AspectRatio,
@@ -26,6 +44,15 @@ import {
 } from './types/folio';
 
 const PRESETS = presetsData as CardPreset[];
+const EDITORIAL_PAPER_PRESET = PRESETS.find((p) => p.id === 'editorial-paper') ?? PRESETS[0];
+
+interface BatchRenderJob {
+  key: string;
+  block: EssayBlock;
+  joinedBlocks: EssayBlock[];
+  preset: CardPreset;
+  ratio: AspectRatio;
+}
 
 function formatBytes(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
@@ -33,18 +60,25 @@ function formatBytes(bytes: number): string {
 }
 
 export function App() {
+  const initialPrefs = useMemo(() => loadPreferences(), []);
   const [essay, setEssay] = useState<ImportedEssay>(SAMPLE_ESSAY);
   const [selectedBlockIds, setSelectedBlockIds] = useState<string[]>([SAMPLE_ESSAY.blocks[0].id]);
-  const [activePresetId, setActivePresetId] = useState<PresetId>('editorial-paper');
-  const [ratio, setRatio] = useState<AspectRatio>('1:1');
+  const [setBlockIds, setSetBlockIds] = useState<string[]>([]);
+  const [activePresetId, setActivePresetId] = useState<PresetId>(
+    initialPrefs.presetId ?? 'editorial-paper'
+  );
+  const [ratio, setRatio] = useState<AspectRatio>(initialPrefs.ratio ?? '1:1');
   const [highlights, setHighlights] = useState<WordHighlightMap>(SAMPLE_INITIAL_HIGHLIGHTS);
-  const [activeHighlightColor, setActiveHighlightColor] = useState<HighlightColorId>('ochre');
+  const [activeHighlightColor, setActiveHighlightColor] = useState<HighlightColorId>(
+    initialPrefs.activeHighlightColor ?? 'ochre'
+  );
   const [customPhotoUrl, setCustomPhotoUrl] = useState<string | null>(null);
 
-  const [showTitle, setShowTitle] = useState(true);
-  const [showAuthor, setShowAuthor] = useState(true);
-  const [showDate, setShowDate] = useState(true);
-  const [useSourceAccent, setUseSourceAccent] = useState(false);
+  const [showTitle, setShowTitle] = useState(initialPrefs.showTitle ?? true);
+  const [showAuthor, setShowAuthor] = useState(initialPrefs.showAuthor ?? true);
+  const [showDate, setShowDate] = useState(initialPrefs.showDate ?? true);
+  const [useSourceAccent, setUseSourceAccent] = useState(initialPrefs.useSourceAccent ?? false);
+  const [brandKit, setBrandKit] = useState<BrandKit>(() => loadBrandKit());
 
   const [topMode, setTopMode] = useState<'import' | 'paste'>('import');
   const [isImporting, setIsImporting] = useState(false);
@@ -57,6 +91,11 @@ export function App() {
   const [lastExportLabel, setLastExportLabel] = useState<string | null>(null);
   const [canCopyImage, setCanCopyImage] = useState(false);
 
+  const [batchJob, setBatchJob] = useState<BatchRenderJob | null>(null);
+  const [batchProgressLabel, setBatchProgressLabel] = useState<string | null>(null);
+  const batchReadyResolverRef = useRef<(() => void) | null>(null);
+  const batchExportRef = useRef<HTMLDivElement | null>(null);
+
   const stageRef = useRef<HTMLDivElement | null>(null);
   const exportRef = useRef<HTMLDivElement | null>(null);
   const [stageSize, setStageSize] = useState({ width: 760, height: 640 });
@@ -64,6 +103,39 @@ export function App() {
   useEffect(() => {
     setCanCopyImage(supportsClipboardImageCopy());
   }, []);
+
+  useEffect(() => {
+    saveBrandKit(brandKit);
+  }, [brandKit]);
+
+  useEffect(() => {
+    savePreferences({
+      presetId: activePresetId,
+      ratio,
+      showTitle,
+      showAuthor,
+      showDate,
+      useSourceAccent,
+      activeHighlightColor,
+    });
+  }, [activeHighlightColor, activePresetId, ratio, showAuthor, showDate, showTitle, useSourceAccent]);
+
+  useEffect(() => {
+    if (!batchJob) return;
+    let cancelled = false;
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (!cancelled && batchReadyResolverRef.current) {
+          const resolve = batchReadyResolverRef.current;
+          batchReadyResolverRef.current = null;
+          resolve();
+        }
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [batchJob?.key]);
 
   // Measure the studio drafting-table stage to compute the cleanest fit scale
   useEffect(() => {
@@ -86,10 +158,21 @@ export function App() {
     [activePresetId]
   );
 
+  // Non-mutating copy used solely for rendering & exporting cards when Brand kit is enabled
+  const brandEssay = useMemo(() => applyBrandKit(essay, brandKit), [brandKit, essay]);
+  const validBrandAccent = brandKit.enabled ? normalizeHexColor(brandKit.accentColor) : null;
+  const effectiveUseSourceAccent = Boolean(validBrandAccent) || useSourceAccent;
+
   const cleanBlocks = useMemo(() => {
     const filtered = essay.blocks.filter((b) => !b.junk);
     return filtered.length > 0 ? filtered : essay.blocks;
   }, [essay.blocks]);
+
+  const orderedSetBlocks = useMemo(() => {
+    const setIds = new Set(setBlockIds);
+    return cleanBlocks.filter((b) => setIds.has(b.id));
+  }, [cleanBlocks, setBlockIds]);
+  const cardSetOverCap = orderedSetBlocks.length > CARD_SET_MAX;
 
   const selectedBlocks = useMemo(() => {
     const resolved = selectedBlockIds
@@ -216,9 +299,25 @@ export function App() {
     });
   }, [selectedBlocks]);
 
+  const handleUpdateBrandKit = useCallback((patch: Partial<BrandKit>) => {
+    setBrandKit((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const handleToggleSetBlock = useCallback((block: EssayBlock) => {
+    setSetBlockIds((prev) =>
+      prev.includes(block.id) ? prev.filter((id) => id !== block.id) : [...prev, block.id]
+    );
+    setSelectedBlockIds([block.id]);
+  }, []);
+
+  const handleClearSet = useCallback(() => {
+    setSetBlockIds([]);
+  }, []);
+
   const handleTrySample = useCallback(() => {
     setEssay(SAMPLE_ESSAY);
     setSelectedBlockIds([SAMPLE_ESSAY.blocks[0].id]);
+    setSetBlockIds([]);
     setHighlights(SAMPLE_INITIAL_HIGHLIGHTS);
     setCustomPhotoUrl(null);
     setImportError(null);
@@ -243,6 +342,7 @@ export function App() {
       setEssay(imported);
       const best = pickDefaultBlock(imported.blocks) ?? imported.blocks[0];
       setSelectedBlockIds([best.id]);
+      setSetBlockIds([]);
       setHighlights({});
       setCustomPhotoUrl(null);
       if (imported.accentColor) {
@@ -276,6 +376,7 @@ export function App() {
     setEssay(parsed);
     const best = pickDefaultBlock(parsed.blocks) ?? parsed.blocks[0];
     setSelectedBlockIds([best.id]);
+    setSetBlockIds([]);
     setHighlights({});
     setCustomPhotoUrl(null);
     setImportError(null);
@@ -298,6 +399,8 @@ export function App() {
   );
 
   const exportActive = isExporting || isCopying;
+  const isBatchExporting = Boolean(batchProgressLabel);
+  const anyExportBusy = exportActive || isBatchExporting;
 
   const waitForExportNode = async (): Promise<HTMLElement> => {
     await new Promise<void>((resolve) =>
@@ -308,20 +411,30 @@ export function App() {
     return node;
   };
 
+  const renderBatchJob = useCallback(async (job: BatchRenderJob) => {
+    const ready = new Promise<void>((resolve) => {
+      batchReadyResolverRef.current = resolve;
+    });
+    setBatchJob(job);
+    await ready;
+    const node = batchExportRef.current;
+    if (!node) throw new Error('Batch export canvas unavailable.');
+    return renderCardPngBlob({
+      element: node,
+      ratio: job.ratio,
+      presetId: job.preset.id,
+    });
+  }, []);
+
   const handleExportPng = useCallback(async () => {
-    if (exportActive) return;
+    if (anyExportBusy) return;
     setIsExporting(true);
     setExportSuccess(false);
     setExportError(null);
 
     try {
       const node = await waitForExportNode();
-      const slug = (essay.title || 'folio-card')
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '')
-        .slice(0, 40);
-      const filename = `${slug || 'folio-card'}-${activePresetId}-${ratio.replace(':', 'x')}-2x.png`;
+      const filename = buildSingleFilename(brandEssay.title, activePresetId, ratio);
       const rendered = await exportCardAsPng({
         element: node,
         ratio,
@@ -336,10 +449,10 @@ export function App() {
     } finally {
       setIsExporting(false);
     }
-  }, [activePresetId, essay.title, exportActive, ratio]);
+  }, [activePresetId, anyExportBusy, brandEssay.title, ratio]);
 
   const handleCopyImage = useCallback(async () => {
-    if (exportActive || !canCopyImage) return;
+    if (anyExportBusy || !canCopyImage) return;
     setIsCopying(true);
     setCopySuccess(false);
     setExportError(null);
@@ -360,7 +473,92 @@ export function App() {
     } finally {
       setIsCopying(false);
     }
-  }, [activePresetId, canCopyImage, exportActive, ratio]);
+  }, [activePresetId, anyExportBusy, canCopyImage, ratio]);
+
+  const handleExportAllSizes = useCallback(async () => {
+    if (anyExportBusy) return;
+    setExportError(null);
+    setExportSuccess(false);
+    const total = ALL_EXPORT_RATIOS.length;
+    const entries: Array<{ name: string; data: Uint8Array }> = [];
+    let totalBytes = 0;
+
+    try {
+      for (let i = 0; i < total; i++) {
+        const targetRatio = ALL_EXPORT_RATIOS[i];
+        setBatchProgressLabel(`Rendering ${i + 1} of ${total}…`);
+        const rendered = await renderBatchJob({
+          key: `all-${Date.now()}-${i}-${targetRatio}`,
+          block: activeBlock,
+          joinedBlocks: selectedBlocks,
+          preset: activePreset,
+          ratio: targetRatio,
+        });
+        const buf = new Uint8Array(await rendered.blob.arrayBuffer());
+        entries.push({
+          name: buildSingleFilename(brandEssay.title, activePreset.id, targetRatio),
+          data: buf,
+        });
+        totalBytes += rendered.bytes;
+      }
+
+      const zipBlob = createZipBlob(entries);
+      const slug = slugifyEssayTitle(brandEssay.title);
+      downloadBlob(zipBlob, `${slug}-${activePreset.id}-all-sizes-2x.zip`);
+      setLastExportLabel(`3 sizes · ${formatBytes(totalBytes)} PNGs in ZIP`);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Could not export all sizes.');
+    } finally {
+      batchReadyResolverRef.current = null;
+      setBatchJob(null);
+      setBatchProgressLabel(null);
+    }
+  }, [activeBlock, activePreset, anyExportBusy, brandEssay.title, renderBatchJob, selectedBlocks]);
+
+  const handleExportCardSet = useCallback(async () => {
+    if (anyExportBusy || orderedSetBlocks.length === 0) return;
+    setExportError(null);
+    setExportSuccess(false);
+    const exportBlocks = orderedSetBlocks.slice(0, CARD_SET_MAX);
+    const total = exportBlocks.length;
+    const entries: Array<{ name: string; data: Uint8Array }> = [];
+    let totalBytes = 0;
+
+    try {
+      for (let i = 0; i < total; i++) {
+        const blockItem = exportBlocks[i];
+        const targetPreset =
+          activePreset.id === 'list-framework' && blockItem.type !== 'list'
+            ? EDITORIAL_PAPER_PRESET
+            : activePreset;
+        setBatchProgressLabel(`Rendering ${i + 1} of ${total}…`);
+        const rendered = await renderBatchJob({
+          key: `set-${Date.now()}-${i}-${blockItem.id}`,
+          block: blockItem,
+          joinedBlocks: [blockItem],
+          preset: targetPreset,
+          ratio,
+        });
+        const buf = new Uint8Array(await rendered.blob.arrayBuffer());
+        entries.push({
+          name: buildSetEntryFilename(i, brandEssay.title, targetPreset.id, ratio),
+          data: buf,
+        });
+        totalBytes += rendered.bytes;
+      }
+
+      const zipBlob = createZipBlob(entries);
+      const slug = slugifyEssayTitle(brandEssay.title);
+      downloadBlob(zipBlob, `${slug}-set-${total}-cards-2x.zip`);
+      setLastExportLabel(`${total} cards · ${formatBytes(totalBytes)} PNGs in ZIP`);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Could not export card set.');
+    } finally {
+      batchReadyResolverRef.current = null;
+      setBatchJob(null);
+      setBatchProgressLabel(null);
+    }
+  }, [activePreset, anyExportBusy, brandEssay.title, orderedSetBlocks, ratio, renderBatchJob]);
 
   const spec = RATIO_SPECS[ratio];
 
@@ -399,6 +597,12 @@ export function App() {
           onSelectBlock={handleSelectSingleBlock}
           onToggleJoinBlock={handleToggleJoinBlock}
           onClearJoin={handleClearJoin}
+          setBlockIds={setBlockIds}
+          onToggleSetBlock={handleToggleSetBlock}
+          onClearSet={handleClearSet}
+          onExportCardSet={handleExportCardSet}
+          isBatchExporting={anyExportBusy}
+          batchProgressLabel={batchProgressLabel}
           importError={importError}
         />
 
@@ -408,7 +612,7 @@ export function App() {
           className="order-1 lg:order-2 flex-1 min-w-0 studio-stage flex flex-col items-center justify-center relative overflow-hidden px-3 sm:px-4 py-5 lg:py-6"
         >
           <CardCanvas
-            essay={essay}
+            essay={brandEssay}
             block={activeBlock}
             joinedBlocks={selectedBlocks}
             preset={activePreset}
@@ -418,7 +622,7 @@ export function App() {
             showTitle={showTitle}
             showAuthor={showAuthor}
             showDate={showDate}
-            useSourceAccent={useSourceAccent}
+            useSourceAccent={effectiveUseSourceAccent}
             onToggleWord={handleToggleWord}
             scale={previewScale}
           />
@@ -491,13 +695,20 @@ export function App() {
           onToggleShowDate={() => setShowDate((v) => !v)}
           useSourceAccent={useSourceAccent}
           onToggleSourceAccent={() => setUseSourceAccent((v) => !v)}
-          hasSourceAccent={Boolean(essay.accentColor)}
+          hasSourceAccent={Boolean(brandEssay.accentColor)}
+          brandKit={brandKit}
+          onUpdateBrandKit={handleUpdateBrandKit}
           customPhotoUrl={customPhotoUrl}
           onUploadPhoto={setCustomPhotoUrl}
           onResetPhoto={() => setCustomPhotoUrl(null)}
           isExporting={isExporting}
           exportSuccess={exportSuccess}
           onExportPng={handleExportPng}
+          onExportAllSizes={handleExportAllSizes}
+          batchProgressLabel={batchProgressLabel}
+          cardSetCount={orderedSetBlocks.length}
+          cardSetOverCap={cardSetOverCap}
+          onExportCardSet={handleExportCardSet}
           canCopyImage={canCopyImage}
           isCopying={isCopying}
           copySuccess={copySuccess}
@@ -514,13 +725,13 @@ export function App() {
       </main>
 
       {/* Fixed mobile bottom export bar */}
-      <div className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#f8f6f2]/95 backdrop-blur-sm border-t border-[#dfd9cf] px-3 py-2.5 flex items-center gap-2 w-full shadow-[0_-4px_16px_rgba(20,17,14,0.06)]">
+      <div className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#f8f6f2]/95 backdrop-blur-sm border-t border-[#dfd9cf] px-3 py-2.5 flex items-center gap-1.5 w-full shadow-[0_-4px_16px_rgba(20,17,14,0.06)]">
         {canCopyImage && (
           <button
             type="button"
             onClick={handleCopyImage}
-            disabled={exportActive}
-            className="h-10 px-3 rounded-md bg-white border border-[#cfc7b9] text-[#1b1a18] text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-50 shrink-0"
+            disabled={anyExportBusy}
+            className="h-10 px-2.5 rounded-md bg-white border border-[#cfc7b9] text-[#1b1a18] text-[12px] font-medium inline-flex items-center justify-center gap-1 disabled:opacity-50 shrink-0"
           >
             {isCopying ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -539,24 +750,45 @@ export function App() {
         )}
         <button
           type="button"
+          onClick={handleExportAllSizes}
+          disabled={anyExportBusy}
+          aria-label="Export all 3 sizes as ZIP"
+          className="h-10 px-2.5 rounded-md bg-white border border-[#cfc7b9] text-[#1b1a18] text-[12px] font-medium inline-flex items-center justify-center gap-1 disabled:opacity-50 shrink-0"
+        >
+          {isBatchExporting ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          ) : (
+            <>
+              <Archive className="w-3.5 h-3.5 text-[#a34a32]" />
+              <span>ZIP</span>
+            </>
+          )}
+        </button>
+        <button
+          type="button"
           onClick={handleExportPng}
-          disabled={exportActive}
-          className="flex-1 h-10 rounded-md bg-[#1b1a18] text-[#f8f6f2] text-[13px] font-medium inline-flex items-center justify-center gap-2 disabled:opacity-60"
+          disabled={anyExportBusy}
+          className="flex-1 h-10 rounded-md bg-[#1b1a18] text-[#f8f6f2] text-[13px] font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-60 min-w-0"
         >
           {isExporting ? (
             <>
-              <Loader2 className="w-4 h-4 animate-spin" />
-              <span>Rendering 2x PNG…</span>
+              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+              <span className="truncate">Rendering…</span>
+            </>
+          ) : batchProgressLabel ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+              <span className="truncate">{batchProgressLabel}</span>
             </>
           ) : exportSuccess ? (
             <>
-              <Check className="w-4 h-4 text-[#e9c44a]" />
-              <span>Saved PNG</span>
+              <Check className="w-4 h-4 text-[#e9c44a] shrink-0" />
+              <span className="truncate">Saved PNG</span>
             </>
           ) : (
             <>
-              <Download className="w-4 h-4" />
-              <span>Export PNG ({spec.exportWidth}px)</span>
+              <Download className="w-4 h-4 shrink-0" />
+              <span className="truncate">Export PNG</span>
             </>
           )}
         </button>
@@ -581,7 +813,7 @@ export function App() {
         >
           <CardCanvas
             ref={exportRef}
-            essay={essay}
+            essay={brandEssay}
             block={activeBlock}
             joinedBlocks={selectedBlocks}
             preset={activePreset}
@@ -591,7 +823,39 @@ export function App() {
             showTitle={showTitle}
             showAuthor={showAuthor}
             showDate={showDate}
-            useSourceAccent={useSourceAccent}
+            useSourceAccent={effectiveUseSourceAccent}
+            onToggleWord={() => {}}
+            exportMode={true}
+          />
+        </div>
+      )}
+
+      {/* Offscreen batch canvas used strictly during All-sizes / Card-set ZIP exports */}
+      {batchJob && (
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'fixed',
+            left: '-99999px',
+            top: 0,
+            pointerEvents: 'none',
+            zIndex: -1,
+          }}
+        >
+          <CardCanvas
+            key={batchJob.key}
+            ref={batchExportRef}
+            essay={brandEssay}
+            block={batchJob.block}
+            joinedBlocks={batchJob.joinedBlocks}
+            preset={batchJob.preset}
+            ratio={batchJob.ratio}
+            highlights={highlights}
+            customPhotoUrl={customPhotoUrl}
+            showTitle={showTitle}
+            showAuthor={showAuthor}
+            showDate={showDate}
+            useSourceAccent={effectiveUseSourceAccent}
             onToggleWord={() => {}}
             exportMode={true}
           />
