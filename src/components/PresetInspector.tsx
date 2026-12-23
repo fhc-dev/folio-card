@@ -1,15 +1,18 @@
 import React, { useRef } from 'react';
 import {
+  Archive,
   Check,
   Copy,
   Download,
   Eraser,
   Highlighter,
   ImagePlus,
+  Layers,
   Loader2,
   RotateCcw,
 } from 'lucide-react';
 import highlightsData from '../data/highlights.json';
+import { normalizeHexColor, type BrandKit } from '../lib/studioStorage';
 import {
   RATIO_SPECS,
   type AspectRatio,
@@ -40,12 +43,20 @@ interface PresetInspectorProps {
   useSourceAccent: boolean;
   onToggleSourceAccent: () => void;
   hasSourceAccent: boolean;
+  brandKit: BrandKit;
+  onUpdateBrandKit: (patch: Partial<BrandKit>) => void;
   customPhotoUrl: string | null;
   onUploadPhoto: (dataUrl: string) => void;
   onResetPhoto: () => void;
   isExporting: boolean;
   exportSuccess: boolean;
   onExportPng: () => void;
+  onExportAllSizes: () => void;
+  batchProgressLabel?: string | null;
+  batchExportKind?: 'all-sizes' | 'card-set' | null;
+  cardSetCount: number;
+  cardSetOverCap: boolean;
+  onExportCardSet: () => void;
   canCopyImage: boolean;
   isCopying: boolean;
   copySuccess: boolean;
@@ -84,12 +95,20 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
   useSourceAccent,
   onToggleSourceAccent,
   hasSourceAccent,
+  brandKit,
+  onUpdateBrandKit,
   customPhotoUrl,
   onUploadPhoto,
   onResetPhoto,
   isExporting,
   exportSuccess,
   onExportPng,
+  onExportAllSizes,
+  batchProgressLabel,
+  batchExportKind,
+  cardSetCount,
+  cardSetOverCap,
+  onExportCardSet,
   canCopyImage,
   isCopying,
   copySuccess,
@@ -103,6 +122,10 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
   onUpdatePasteMeta,
   lastExportLabel,
 }) => {
+  const validBrandAccent = normalizeHexColor(brandKit.accentColor);
+  const hasInvalidBrandHex = Boolean(brandKit.accentColor.trim()) && !validBrandAccent;
+  const isBusy = isExporting || isCopying || Boolean(batchProgressLabel);
+  const isBrandAccentActive = Boolean(brandKit.enabled && validBrandAccent && activePresetId !== 'photo-palette');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const spec = RATIO_SPECS[ratio];
 
@@ -144,8 +167,11 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
                   key={id}
                   id={`ratio-btn-${id.replace(':', 'x')}`}
                   type="button"
+                  disabled={isBusy}
                   onClick={() => onSelectRatio(id)}
-                  className={`py-1.5 px-1 rounded-[4px] flex flex-col items-center justify-center transition-all cursor-pointer ${
+                  className={`py-1.5 px-1 rounded-[4px] flex flex-col items-center justify-center transition-all ${
+                    isBusy ? 'opacity-55 cursor-not-allowed' : 'cursor-pointer'
+                  } ${
                     active
                       ? 'bg-[#ffffff] text-[#1b1a18] shadow-[0_1px_2px_rgba(27,26,24,0.1)]'
                       : 'text-[#5c574f] hover:text-[#1b1a18]'
@@ -174,23 +200,24 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
           <div className="space-y-1">
             {presets.map((preset) => {
               const active = preset.id === activePresetId;
-              const disabled = preset.id === 'list-framework' && !isListSelected;
+              const listDisabled = preset.id === 'list-framework' && !isListSelected;
+              const disabled = listDisabled || isBusy;
               return (
                 <button
                   key={preset.id}
                   id={`preset-btn-${preset.id}`}
                   type="button"
                   disabled={disabled}
-                  title={disabled ? 'Select a list block to use List / Framework' : undefined}
+                  title={listDisabled ? 'Select a list block to use List / Framework' : undefined}
                   onClick={() => {
                     if (!disabled) onSelectPreset(preset.id);
                   }}
                   className={`w-full flex items-center gap-2.5 p-2 rounded-md border text-left transition-all ${
-                    disabled
+                    listDisabled
                       ? 'bg-transparent border-transparent opacity-45 cursor-not-allowed'
                       : active
-                        ? 'bg-white border-[#1b1a18]/35 shadow-[0_1px_3px_rgba(27,26,24,0.08)] cursor-pointer'
-                        : 'bg-transparent border-transparent hover:bg-[#f0ece4] cursor-pointer'
+                        ? `bg-white border-[#1b1a18]/35 shadow-[0_1px_3px_rgba(27,26,24,0.08)] ${isBusy ? 'opacity-70 cursor-not-allowed' : 'cursor-pointer'}`
+                        : `bg-transparent border-transparent ${isBusy ? 'opacity-50 cursor-not-allowed' : 'hover:bg-[#f0ece4] cursor-pointer'}`
                   }`}
                 >
                   <div
@@ -234,7 +261,7 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
                       {active && <Check className="w-3.5 h-3.5 text-[#a34a32] shrink-0" />}
                     </div>
                     <p className="text-[11px] text-[#7a7367] line-clamp-1 mt-0.5">
-                      {disabled
+                      {listDisabled
                         ? 'Select a list block'
                         : preset.shortName === 'Photo'
                           ? 'Cover image + extracted palette'
@@ -263,35 +290,44 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
               <input
                 id="inspector-paste-title"
                 type="text"
+                disabled={isBusy}
                 value={pasteTitle}
                 onChange={(e) => onUpdatePasteMeta({ title: e.target.value })}
                 placeholder="Title (hidden when blank)"
-                className="w-full h-8 px-2.5 rounded-md bg-white border border-[#d6cfc3] text-[12px] text-[#1b1a18] placeholder:text-[#9c9487] focus:border-[#1b1a18]/50 outline-none"
+                className="w-full h-8 px-2.5 rounded-md bg-white border border-[#d6cfc3] text-[12px] text-[#1b1a18] placeholder:text-[#9c9487] focus:border-[#1b1a18]/50 disabled:opacity-60 disabled:cursor-not-allowed outline-none"
               />
               <input
                 id="inspector-paste-author"
                 type="text"
+                disabled={isBusy}
                 value={pasteAuthor}
                 onChange={(e) => onUpdatePasteMeta({ author: e.target.value })}
                 placeholder="Author (hidden when blank)"
-                className="w-full h-8 px-2.5 rounded-md bg-white border border-[#d6cfc3] text-[12px] text-[#1b1a18] placeholder:text-[#9c9487] focus:border-[#1b1a18]/50 outline-none"
+                className="w-full h-8 px-2.5 rounded-md bg-white border border-[#d6cfc3] text-[12px] text-[#1b1a18] placeholder:text-[#9c9487] focus:border-[#1b1a18]/50 disabled:opacity-60 disabled:cursor-not-allowed outline-none"
               />
               <input
                 id="inspector-paste-handle"
                 type="text"
+                disabled={isBusy}
                 value={pasteHandle}
                 onChange={(e) => onUpdatePasteMeta({ authorHandle: e.target.value })}
                 placeholder="Handle e.g. @you (hidden when blank)"
-                className="w-full h-8 px-2.5 rounded-md bg-white border border-[#d6cfc3] text-[12px] text-[#1b1a18] placeholder:text-[#9c9487] focus:border-[#1b1a18]/50 outline-none"
+                className="w-full h-8 px-2.5 rounded-md bg-white border border-[#d6cfc3] text-[12px] text-[#1b1a18] placeholder:text-[#9c9487] focus:border-[#1b1a18]/50 disabled:opacity-60 disabled:cursor-not-allowed outline-none"
               />
               <input
                 id="inspector-paste-publication"
                 type="text"
+                disabled={isBusy}
                 value={pastePublication}
                 onChange={(e) => onUpdatePasteMeta({ publication: e.target.value })}
                 placeholder="Publication (hidden when blank)"
-                className="w-full h-8 px-2.5 rounded-md bg-white border border-[#d6cfc3] text-[12px] text-[#1b1a18] placeholder:text-[#9c9487] focus:border-[#1b1a18]/50 outline-none"
+                className="w-full h-8 px-2.5 rounded-md bg-white border border-[#d6cfc3] text-[12px] text-[#1b1a18] placeholder:text-[#9c9487] focus:border-[#1b1a18]/50 disabled:opacity-60 disabled:cursor-not-allowed outline-none"
               />
+              {brandKit.enabled && (
+                <p className="text-[11px] text-[#7a7367] leading-snug">
+                  Brand kit overrides these while it is on.
+                </p>
+              )}
             </div>
           </section>
         )}
@@ -306,14 +342,16 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
               ref={fileInputRef}
               type="file"
               accept="image/*"
+              disabled={isBusy}
               onChange={handleFileChange}
               className="hidden"
             />
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
+                disabled={isBusy}
                 onClick={() => fileInputRef.current?.click()}
-                className="flex-1 h-8 px-2.5 rounded-md bg-white border border-[#d6cfc3] hover:border-[#1b1a18]/40 text-[12px] font-medium text-[#1b1a18] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                className="flex-1 h-8 px-2.5 rounded-md bg-white border border-[#d6cfc3] hover:border-[#1b1a18]/40 text-[12px] font-medium text-[#1b1a18] inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-55 disabled:cursor-not-allowed cursor-pointer"
               >
                 <ImagePlus className="w-3.5 h-3.5 text-[#a34a32]" />
                 <span>{customPhotoUrl ? 'Replace photo' : 'Upload photo'}</span>
@@ -321,9 +359,10 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
               {customPhotoUrl && (
                 <button
                   type="button"
+                  disabled={isBusy}
                   onClick={onResetPhoto}
                   title="Revert to essay cover image"
-                  className="h-8 px-2 rounded-md border border-[#d6cfc3] text-[#5c574f] hover:bg-[#ece6dc] cursor-pointer"
+                  className="h-8 px-2 rounded-md border border-[#d6cfc3] text-[#5c574f] hover:bg-[#ece6dc] disabled:opacity-55 disabled:cursor-not-allowed cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                 </button>
@@ -342,8 +381,9 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
             {highlightCount > 0 && (
               <button
                 type="button"
+                disabled={isBusy}
                 onClick={onClearHighlights}
-                className="text-[11px] text-[#7a7367] hover:text-[#a34a32] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                className="text-[11px] text-[#7a7367] hover:text-[#a34a32] inline-flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
               >
                 <Eraser className="w-3 h-3" />
                 <span>Clear ({highlightCount})</span>
@@ -357,9 +397,12 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
                 <button
                   key={swatch.id}
                   type="button"
+                  disabled={isBusy}
                   onClick={() => onSelectHighlightColor(swatch.id)}
                   title={swatch.name}
-                  className={`h-8 rounded-md flex items-center justify-center border transition-all cursor-pointer ${
+                  className={`h-8 rounded-md flex items-center justify-center border transition-all ${
+                    isBusy ? 'opacity-55 cursor-not-allowed' : 'cursor-pointer'
+                  } ${
                     active ? 'ring-2 ring-[#1b1a18] ring-offset-1 ring-offset-[#f8f6f2]' : ''
                   }`}
                   style={{
@@ -385,25 +428,40 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
           <div className="space-y-1.5">
             {(
               [
-                { label: 'Show essay title', checked: showTitle, onToggle: onToggleShowTitle },
-                { label: 'Show author attribution', checked: showAuthor, onToggle: onToggleShowAuthor },
-                { label: 'Show publish date', checked: showDate, onToggle: onToggleShowDate },
+                { label: 'Show essay title', checked: showTitle, onToggle: onToggleShowTitle, disabled: isBusy },
+                { label: 'Show author attribution', checked: showAuthor, onToggle: onToggleShowAuthor, disabled: isBusy },
+                { label: 'Show publish date', checked: showDate, onToggle: onToggleShowDate, disabled: isBusy },
                 ...(hasSourceAccent && activePresetId !== 'photo-palette'
                   ? [
-                      {
-                        label: 'Use publication accent',
-                        checked: useSourceAccent,
-                        onToggle: onToggleSourceAccent,
-                      },
+                      isBrandAccentActive
+                        ? {
+                            label: 'Brand accent',
+                            checked: true,
+                            onToggle: () => {},
+                            disabled: true,
+                          }
+                        : {
+                            label: 'Use publication accent',
+                            checked: useSourceAccent,
+                            onToggle: onToggleSourceAccent,
+                            disabled: isBusy,
+                          },
                     ]
                   : []),
-              ] as Array<{ label: string; checked: boolean; onToggle: () => void }>
+              ] as Array<{ label: string; checked: boolean; onToggle: () => void; disabled: boolean }>
             ).map((item) => (
               <button
                 key={item.label}
                 type="button"
-                onClick={item.onToggle}
-                className="w-full flex items-center justify-between py-1.5 px-1 rounded hover:bg-[#f0ece4] transition-colors cursor-pointer"
+                disabled={item.disabled}
+                onClick={() => {
+                  if (!item.disabled) item.onToggle();
+                }}
+                className={`w-full flex items-center justify-between py-1.5 px-1 rounded transition-colors ${
+                  item.disabled
+                    ? 'opacity-60 cursor-not-allowed'
+                    : 'hover:bg-[#f0ece4] cursor-pointer'
+                }`}
               >
                 <span className="text-[12.5px] text-[#2f2c27]">{item.label}</span>
                 <span
@@ -417,6 +475,98 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
             ))}
           </div>
         </section>
+
+        {/* Browser-local Brand kit */}
+        <section className="pt-1 border-t border-[#e5dfd5] space-y-2.5">
+          <div className="flex items-center justify-between mt-3.5">
+            <h3 className="text-[11px] font-semibold uppercase tracking-[0.09em] text-[#7a7367]">
+              Brand kit
+            </h3>
+            <span className="text-[10.5px] text-[#8a8377]">Saved locally</span>
+          </div>
+
+          <button
+            id="brand-apply-toggle"
+            type="button"
+            disabled={isBusy}
+            onClick={() => onUpdateBrandKit({ enabled: !brandKit.enabled })}
+            className={`w-full flex items-center justify-between py-1.5 px-1 rounded transition-colors ${
+              isBusy ? 'opacity-60 cursor-not-allowed' : 'hover:bg-[#f0ece4] cursor-pointer'
+            }`}
+          >
+            <span className="text-[12.5px] text-[#2f2c27]">Apply brand to every card</span>
+            <span
+              className={`w-8 h-[18px] rounded-full p-0.5 transition-colors flex items-center ${
+                brandKit.enabled ? 'bg-[#a34a32] justify-end' : 'bg-[#d4cdc0] justify-start'
+              }`}
+            >
+              <span className="w-3.5 h-3.5 rounded-full bg-white shadow-xs" />
+            </span>
+          </button>
+
+          <div className="space-y-1.5">
+            <input
+              id="brand-name-input"
+              type="text"
+              disabled={isBusy}
+              value={brandKit.name}
+              onChange={(e) => onUpdateBrandKit({ name: e.target.value })}
+              placeholder="Display name"
+              aria-label="Brand display name"
+              className="w-full h-8 px-2.5 rounded-md bg-white border border-[#d6cfc3] text-[12px] text-[#1b1a18] placeholder:text-[#9c9487] focus:border-[#1b1a18]/50 disabled:opacity-60 disabled:cursor-not-allowed outline-none"
+            />
+            <input
+              id="brand-handle-input"
+              type="text"
+              disabled={isBusy}
+              value={brandKit.handle}
+              onChange={(e) => onUpdateBrandKit({ handle: e.target.value })}
+              placeholder="Handle (e.g. @you)"
+              aria-label="Brand handle"
+              className="w-full h-8 px-2.5 rounded-md bg-white border border-[#d6cfc3] text-[12px] text-[#1b1a18] placeholder:text-[#9c9487] focus:border-[#1b1a18]/50 disabled:opacity-60 disabled:cursor-not-allowed outline-none"
+            />
+            <input
+              id="brand-publication-input"
+              type="text"
+              disabled={isBusy}
+              value={brandKit.publication}
+              onChange={(e) => onUpdateBrandKit({ publication: e.target.value })}
+              placeholder="Publication name"
+              aria-label="Brand publication"
+              className="w-full h-8 px-2.5 rounded-md bg-white border border-[#d6cfc3] text-[12px] text-[#1b1a18] placeholder:text-[#9c9487] focus:border-[#1b1a18]/50 disabled:opacity-60 disabled:cursor-not-allowed outline-none"
+            />
+            <div className="flex items-center gap-2">
+              <span
+                aria-hidden="true"
+                className="w-8 h-8 rounded-md border border-[#d6cfc3] shrink-0"
+                style={{
+                  backgroundColor: validBrandAccent ?? '#ebe6dd',
+                }}
+              />
+              <input
+                id="brand-accent-input"
+                type="text"
+                disabled={isBusy}
+                value={brandKit.accentColor}
+                onChange={(e) => onUpdateBrandKit({ accentColor: e.target.value })}
+                placeholder="Accent hex (#A34A32)"
+                aria-label="Brand accent color hex"
+                className="flex-1 h-8 px-2.5 rounded-md bg-white border border-[#d6cfc3] text-[12px] text-[#1b1a18] placeholder:text-[#9c9487] focus:border-[#1b1a18]/50 disabled:opacity-60 disabled:cursor-not-allowed outline-none min-w-0"
+                style={{ fontFamily: "'JetBrains Mono', monospace" }}
+              />
+            </div>
+            {hasInvalidBrandHex && (
+              <p className="text-[11px] text-[#8f3822] leading-snug">
+                Use a 6-digit hex like #A34A32. Invalid values are ignored.
+              </p>
+            )}
+            {brandKit.enabled && activePresetId === 'photo-palette' && validBrandAccent && (
+              <p className="text-[11px] text-[#7a7367] leading-snug">
+                Photo preset keeps colors extracted from the cover image.
+              </p>
+            )}
+          </div>
+        </section>
       </div>
 
       {/* Pinned Desktop Export Footer */}
@@ -427,8 +577,8 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
               id="copy-image-btn"
               type="button"
               onClick={onCopyImage}
-              disabled={isCopying || isExporting}
-              className="h-10 px-3 rounded-md bg-white border border-[#cfc7b9] text-[#1b1a18] text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 hover:bg-[#efebe3] disabled:opacity-50 transition-colors cursor-pointer shrink-0"
+              disabled={isBusy}
+              className="h-10 px-3 rounded-md bg-white border border-[#cfc7b9] text-[#1b1a18] text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 hover:bg-[#efebe3] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer shrink-0"
             >
               {isCopying ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -449,8 +599,8 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
             id="export-png-btn"
             type="button"
             onClick={onExportPng}
-            disabled={isExporting || isCopying}
-            className="flex-1 h-10 rounded-md bg-[#1b1a18] text-[#f8f6f2] text-[13px] font-medium flex items-center justify-center gap-2 hover:bg-[#2f2c27] active:scale-[0.99] disabled:opacity-60 transition-all cursor-pointer shadow-xs"
+            disabled={isBusy}
+            className="flex-1 h-10 rounded-md bg-[#1b1a18] text-[#f8f6f2] text-[13px] font-medium flex items-center justify-center gap-2 hover:bg-[#2f2c27] active:scale-[0.99] disabled:opacity-60 disabled:cursor-not-allowed transition-all cursor-pointer shadow-xs"
           >
             {isExporting ? (
               <>
@@ -470,6 +620,51 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
             )}
           </button>
         </div>
+
+        <button
+          id="export-all-sizes-btn"
+          type="button"
+          onClick={onExportAllSizes}
+          disabled={isBusy}
+          className="w-full h-9 rounded-md bg-white border border-[#cfc7b9] text-[#1b1a18] text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 hover:bg-[#efebe3] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+        >
+          {batchExportKind === 'all-sizes' && batchProgressLabel ? (
+            <>
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <span>{batchProgressLabel}</span>
+            </>
+          ) : (
+            <>
+              <Archive className="w-3.5 h-3.5 text-[#a34a32]" />
+              <span>All 3 sizes (.zip)</span>
+            </>
+          )}
+        </button>
+
+        {cardSetCount > 0 && (
+          <button
+            id="inspector-export-set-btn"
+            type="button"
+            onClick={onExportCardSet}
+            disabled={isBusy}
+            className="w-full h-9 rounded-md bg-transparent border border-[#cfc7b9] text-[#3a362f] text-[12px] font-medium inline-flex items-center justify-center gap-1.5 hover:bg-[#ebe5da] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+          >
+            {batchExportKind === 'card-set' && batchProgressLabel ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>{batchProgressLabel}</span>
+              </>
+            ) : (
+              <>
+                <Layers className="w-3.5 h-3.5" />
+                <span>
+                  Export set ({Math.min(cardSetCount, 8)}){cardSetOverCap ? ' — first 8' : ''} (.zip)
+                </span>
+              </>
+            )}
+          </button>
+        )}
+
         {lastExportLabel && (
           <div
             className="text-center text-[10.5px] text-[#7a7367] tabular-nums"
