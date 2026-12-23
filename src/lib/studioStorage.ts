@@ -151,6 +151,21 @@ export function validatePreferences(raw: unknown): StudioPreferences {
   return prefs;
 }
 
+/**
+ * Resolves which preset should render for the currently selected block without
+ * overwriting the user's saved preset preference. When `list-framework` is saved
+ * and the selected block is not a list, Editorial Paper is displayed temporarily.
+ */
+export function resolveEffectivePresetId(
+  preferredPresetId: PresetId,
+  isListSelected: boolean
+): PresetId {
+  if (preferredPresetId === 'list-framework' && !isListSelected) {
+    return 'editorial-paper';
+  }
+  return preferredPresetId;
+}
+
 function getSafeStorage(explicit?: Storage): Storage | null {
   if (explicit) return explicit;
   try {

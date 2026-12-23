@@ -14,6 +14,7 @@ import {
   loadBrandKit,
   loadPreferences,
   normalizeHexColor,
+  resolveEffectivePresetId,
   saveBrandKit,
   savePreferences,
   validateBrandKit,
@@ -550,5 +551,14 @@ describe('remembered studio preferences & batch filenames', () => {
     expect(buildSetEntryFilename(7, '', 'dark-tech-minimal', '16:9')).toBe(
       '08-folio-card-dark-tech-minimal-16x9-2x.png'
     );
+  });
+
+  it('falls back to editorial-paper only for display when list-framework is saved on a non-list block', () => {
+    expect(resolveEffectivePresetId('list-framework', false)).toBe('editorial-paper');
+    expect(resolveEffectivePresetId('list-framework', true)).toBe('list-framework');
+    expect(resolveEffectivePresetId('dark-tech-minimal', false)).toBe('dark-tech-minimal');
+    expect(resolveEffectivePresetId('dark-tech-minimal', true)).toBe('dark-tech-minimal');
+    expect(resolveEffectivePresetId('photo-palette', false)).toBe('photo-palette');
+    expect(resolveEffectivePresetId('book-excerpt', true)).toBe('book-excerpt');
   });
 });

@@ -28,6 +28,7 @@ import {
   loadBrandKit,
   loadPreferences,
   normalizeHexColor,
+  resolveEffectivePresetId,
   saveBrandKit,
   savePreferences,
   type BrandKit,
@@ -66,7 +67,8 @@ export function App() {
   const [setBlockIds, setSetBlockIds] = useState<string[]>([]);
   const [isSetMode, setIsSetMode] = useState(false);
   const presetBeforeSetRef = useRef<PresetId | null>(null);
-  const [activePresetId, setActivePresetId] = useState<PresetId>(
+  const highlightBeforeSetRef = useRef<HighlightColorId | null>(null);
+  const [preferredPresetId, setPreferredPresetId] = useState<PresetId>(
     initialPrefs.presetId ?? 'editorial-paper'
   );
   const [ratio, setRatio] = useState<AspectRatio>(initialPrefs.ratio ?? '1:1');
@@ -113,7 +115,7 @@ export function App() {
 
   useEffect(() => {
     savePreferences({
-      presetId: activePresetId,
+      presetId: preferredPresetId,
       ratio,
       showTitle,
       showAuthor,
@@ -121,7 +123,7 @@ export function App() {
       useSourceAccent,
       activeHighlightColor,
     });
-  }, [activeHighlightColor, activePresetId, ratio, showAuthor, showDate, showTitle, useSourceAccent]);
+  }, [activeHighlightColor, preferredPresetId, ratio, showAuthor, showDate, showTitle, useSourceAccent]);
 
   useEffect(() => {
     if (!batchJob) return;
@@ -156,21 +158,6 @@ export function App() {
     return () => observer.disconnect();
   }, []);
 
-  const activePreset = useMemo(
-    () => PRESETS.find((p) => p.id === activePresetId) ?? PRESETS[0],
-    [activePresetId]
-  );
-
-  // Non-mutating copy used solely for rendering & exporting cards when Brand kit is enabled.
-  // Photo preset ignores brand accent completely so cover/default palette stays untouched.
-  const applyBrandAccent = activePresetId !== 'photo-palette';
-  const brandEssay = useMemo(
-    () => applyBrandKit(essay, brandKit, { applyAccent: applyBrandAccent }),
-    [applyBrandAccent, brandKit, essay]
-  );
-  const validBrandAccent = brandKit.enabled ? normalizeHexColor(brandKit.accentColor) : null;
-  const effectiveUseSourceAccent = Boolean(validBrandAccent && applyBrandAccent) || useSourceAccent;
-
   const cleanBlocks = useMemo(() => {
     const filtered = essay.blocks.filter((b) => !b.junk);
     return filtered.length > 0 ? filtered : essay.blocks;
@@ -196,14 +183,27 @@ export function App() {
     return idx >= 0 ? idx : 0;
   }, [cleanBlocks, activeBlock.id]);
 
-  // Automatically fall back to Editorial Paper if a non-list block is active while List/Framework is selected
-  // (skipped during card-set selection so checking paragraphs never alters or persists a preset change)
-  useEffect(() => {
-    if (!isSetMode && activePresetId === 'list-framework' && !isListSelected) {
-      setActivePresetId('editorial-paper');
-      setExportError(null);
-    }
-  }, [activePresetId, isListSelected, isSetMode]);
+  // Automatically display Editorial Paper when List/Framework is saved but a non-list block is active,
+  // without overwriting the writer's saved preset preference.
+  const activePresetId = useMemo(
+    () => resolveEffectivePresetId(preferredPresetId, isListSelected),
+    [isListSelected, preferredPresetId]
+  );
+
+  const activePreset = useMemo(
+    () => PRESETS.find((p) => p.id === activePresetId) ?? PRESETS[0],
+    [activePresetId]
+  );
+
+  // Non-mutating copy used solely for rendering & exporting cards when Brand kit is enabled.
+  // Photo preset ignores brand accent completely so cover/default palette stays untouched.
+  const applyBrandAccent = activePresetId !== 'photo-palette';
+  const brandEssay = useMemo(
+    () => applyBrandKit(essay, brandKit, { applyAccent: applyBrandAccent }),
+    [applyBrandAccent, brandKit, essay]
+  );
+  const validBrandAccent = brandKit.enabled ? normalizeHexColor(brandKit.accentColor) : null;
+  const effectiveUseSourceAccent = Boolean(validBrandAccent && applyBrandAccent) || useSourceAccent;
 
   const previewScale = useMemo(() => {
     const spec = RATIO_SPECS[ratio];
@@ -227,7 +227,7 @@ export function App() {
       if (id === 'list-framework' && !isListSelected) {
         return;
       }
-      setActivePresetId(id);
+      setPreferredPresetId(id);
       setExportError(null);
       const preset = PRESETS.find((p) => p.id === id);
       if (preset) {
@@ -318,19 +318,24 @@ export function App() {
   }, []);
 
   const handleToggleSetMode = useCallback(() => {
-    setIsSetMode((prev) => {
-      if (!prev) {
-        presetBeforeSetRef.current = activePresetId;
-        return true;
+    if (!isSetMode) {
+      presetBeforeSetRef.current = preferredPresetId;
+      highlightBeforeSetRef.current = activeHighlightColor;
+      setIsSetMode(true);
+      return;
+    }
+    const savedPreset = presetBeforeSetRef.current;
+    const savedHighlight = highlightBeforeSetRef.current;
+    presetBeforeSetRef.current = null;
+    highlightBeforeSetRef.current = null;
+    if (savedPreset && savedPreset !== preferredPresetId) {
+      setPreferredPresetId(savedPreset);
+      if (savedHighlight) {
+        setActiveHighlightColor(savedHighlight);
       }
-      const saved = presetBeforeSetRef.current;
-      presetBeforeSetRef.current = null;
-      if (saved && saved !== activePresetId) {
-        setActivePresetId(saved);
-      }
-      return false;
-    });
-  }, [activePresetId]);
+    }
+    setIsSetMode(false);
+  }, [activeHighlightColor, isSetMode, preferredPresetId]);
 
   const handleToggleSetBlock = useCallback((block: EssayBlock) => {
     // Do not change selectedBlockIds or activePresetId just because a passage is checked for a set
@@ -349,6 +354,7 @@ export function App() {
     setSetBlockIds([]);
     setIsSetMode(false);
     presetBeforeSetRef.current = null;
+    highlightBeforeSetRef.current = null;
     setHighlights(SAMPLE_INITIAL_HIGHLIGHTS);
     setCustomPhotoUrl(null);
     setImportError(null);
@@ -376,13 +382,11 @@ export function App() {
       setSetBlockIds([]);
       setIsSetMode(false);
       presetBeforeSetRef.current = null;
+      highlightBeforeSetRef.current = null;
       setHighlights({});
       setCustomPhotoUrl(null);
       if (imported.accentColor) {
         setUseSourceAccent(true);
-      }
-      if (best.type !== 'list' && activePresetId === 'list-framework') {
-        setActivePresetId('editorial-paper');
       }
       setTopMode('import');
     } catch (err) {
@@ -394,7 +398,7 @@ export function App() {
     } finally {
       setIsImporting(false);
     }
-  }, [activePresetId]);
+  }, []);
 
   const initialUrlHandledRef = useRef(false);
   useEffect(() => {
@@ -412,17 +416,13 @@ export function App() {
     setSetBlockIds([]);
     setIsSetMode(false);
     presetBeforeSetRef.current = null;
+    highlightBeforeSetRef.current = null;
     setHighlights({});
     setCustomPhotoUrl(null);
     setImportError(null);
     setExportError(null);
     setTopMode('import');
-    if (best.type === 'list') {
-      setActivePresetId('list-framework');
-    } else if (activePresetId === 'list-framework') {
-      setActivePresetId('editorial-paper');
-    }
-  }, [activePresetId]);
+  }, []);
 
   const handleStepBlock = useCallback(
     (delta: number) => {
