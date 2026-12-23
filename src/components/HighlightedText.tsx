@@ -101,6 +101,11 @@ export const HighlightedText: React.FC<HighlightedTextProps> = ({
               ? 'calc(100% + 0.28em)'
               : 'calc(100% + 0.17em)';
 
+    const keepHyphenTogether =
+      token.word.length <= 28 &&
+      !/[/:]/.test(token.word) &&
+      /[\p{L}\p{N}]-[\p{L}\p{N}]/u.test(token.word);
+
     return (
       <span
         key={wordKey}
@@ -130,6 +135,7 @@ export const HighlightedText: React.FC<HighlightedTextProps> = ({
         style={{
           position: 'relative',
           display: 'inline',
+          whiteSpace: keepHyphenTogether ? 'nowrap' : undefined,
           paddingLeft: prevSame ? '0.07em' : '0.03em',
           paddingRight: nextSame ? '0.07em' : hasTrailingPunct ? '0.08em' : '0.03em',
           marginLeft: prevSame ? '-0.07em' : '-0.03em',

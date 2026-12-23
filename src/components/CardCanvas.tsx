@@ -1026,7 +1026,7 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
                 color: 'rgba(247,243,236,0.6)',
               }}
             >
-              Upload Cover Photo
+              {!exportMode && <span data-ui-only="true">Upload Cover Photo</span>}
             </div>
           )}
         </div>
