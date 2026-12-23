@@ -12,6 +12,39 @@ interface PresetSpecimen {
   height: number;
 }
 
+const HERO_SPECIMENS: Record<'dark' | 'paper' | 'photo', PresetSpecimen> = {
+  dark: {
+    id: 'hero-dark',
+    name: 'Dark Tech Minimal',
+    ratio: '1:1',
+    source: 'Astral Codex Ten',
+    src: '/landing/hero-dark-metaphors-1x1.webp',
+    alt: 'Dark Tech Minimal 1:1 card showing a full-frame passage from Questionable Metaphors by Scott Alexander',
+    width: 1080,
+    height: 1080,
+  },
+  paper: {
+    id: 'hero-paper',
+    name: 'Editorial Paper',
+    ratio: '4:5',
+    source: "Simon Willison's Newsletter",
+    src: '/landing/hero-paper-simon-4x5.webp',
+    alt: "Editorial Paper 4:5 card showing a passage about re2-pyodide from Simon Willison's Newsletter",
+    width: 1000,
+    height: 1250,
+  },
+  photo: {
+    id: 'hero-photo',
+    name: 'Photo + Cover Palette',
+    ratio: '16:9',
+    source: 'Commonplace Dispatch',
+    src: '/landing/hero-photo-sample-16x9.webp',
+    alt: 'Photo + Cover Palette 16:9 card with a sunlit book cover and highlighted passage from Commonplace Dispatch',
+    width: 1200,
+    height: 675,
+  },
+};
+
 const PRESET_SPECIMENS: Record<string, PresetSpecimen> = {
   photo: {
     id: 'photo-palette',
@@ -255,12 +288,12 @@ export function LandingPage() {
                   </button>
                 </form>
 
-                <div className="mt-4 flex items-center gap-5">
+                <div className="mt-4 flex flex-wrap items-center gap-4">
                   <a
                     href="/app"
-                    className="text-[14px] font-medium text-[#a34a32] hover:text-[#833925] underline underline-offset-4 decoration-[#a34a32]/40 hover:decoration-[#833925] transition-colors"
+                    className="h-10 px-4 rounded-[6px] bg-[#f8f6f2] border border-[#c9c1b3] text-[13.5px] font-medium text-[#1b1a18] hover:bg-[#efebe3] hover:border-[#b3aa9a] transition-colors inline-flex items-center justify-center gap-1.5 shadow-[0_1px_2px_rgba(27,26,24,0.05)]"
                   >
-                    Try sample essay
+                    <span>Try sample essay</span>
                   </a>
                   <span
                     className="text-[11px] uppercase tracking-[0.06em] text-[#7a746a] tabular-nums"
@@ -276,24 +309,24 @@ export function LandingPage() {
                 {/* Desktop / tablet asymmetric desk spread */}
                 <div className="hidden sm:block relative mx-auto max-w-[680px] aspect-[16/13]">
                   <div className="absolute top-[1%] right-[1%] w-[44%] rotate-[2.6deg] z-10">
-                    <div className="card-print-shadow rounded-[3px] overflow-hidden bg-[#f2efe9]">
+                    <div className="card-print-shadow rounded-[3px] overflow-hidden bg-[#f4efe6]">
                       <img
-                        src={PRESET_SPECIMENS.list.src}
-                        alt={PRESET_SPECIMENS.list.alt}
-                        width={PRESET_SPECIMENS.list.width}
-                        height={PRESET_SPECIMENS.list.height}
+                        src={HERO_SPECIMENS.paper.src}
+                        alt={HERO_SPECIMENS.paper.alt}
+                        width={HERO_SPECIMENS.paper.width}
+                        height={HERO_SPECIMENS.paper.height}
                         decoding="async"
                         className="block w-full h-auto"
                       />
                     </div>
                   </div>
                   <div className="absolute top-[7%] left-[2%] w-[43%] -rotate-[3.2deg] z-20">
-                    <div className="card-print-shadow rounded-[3px] overflow-hidden bg-[#f4efe6]">
+                    <div className="card-print-shadow rounded-[3px] overflow-hidden bg-[#121214]">
                       <img
-                        src={PRESET_SPECIMENS.paper.src}
-                        alt={PRESET_SPECIMENS.paper.alt}
-                        width={PRESET_SPECIMENS.paper.width}
-                        height={PRESET_SPECIMENS.paper.height}
+                        src={HERO_SPECIMENS.dark.src}
+                        alt={HERO_SPECIMENS.dark.alt}
+                        width={HERO_SPECIMENS.dark.width}
+                        height={HERO_SPECIMENS.dark.height}
                         decoding="async"
                         className="block w-full h-auto"
                       />
@@ -302,10 +335,10 @@ export function LandingPage() {
                   <div className="absolute bottom-[1%] left-[19%] w-[58%] -rotate-[1.2deg] z-30">
                     <div className="card-print-shadow rounded-[3px] overflow-hidden bg-[#2a2621]">
                       <img
-                        src={PRESET_SPECIMENS.photo.src}
-                        alt={PRESET_SPECIMENS.photo.alt}
-                        width={PRESET_SPECIMENS.photo.width}
-                        height={PRESET_SPECIMENS.photo.height}
+                        src={HERO_SPECIMENS.photo.src}
+                        alt={HERO_SPECIMENS.photo.alt}
+                        width={HERO_SPECIMENS.photo.width}
+                        height={HERO_SPECIMENS.photo.height}
                         decoding="async"
                         className="block w-full h-auto"
                       />
@@ -315,32 +348,32 @@ export function LandingPage() {
 
                 {/* Mobile clean offset stack */}
                 <div className="sm:hidden flex flex-col gap-5 pt-2">
-                  <div className="w-[82%] -rotate-[1.5deg] card-print-shadow rounded-[3px] overflow-hidden bg-[#f4efe6]">
+                  <div className="w-[82%] -rotate-[1.5deg] card-print-shadow rounded-[3px] overflow-hidden bg-[#121214]">
                     <img
-                      src={PRESET_SPECIMENS.paper.src}
-                      alt={PRESET_SPECIMENS.paper.alt}
-                      width={PRESET_SPECIMENS.paper.width}
-                      height={PRESET_SPECIMENS.paper.height}
+                      src={HERO_SPECIMENS.dark.src}
+                      alt={HERO_SPECIMENS.dark.alt}
+                      width={HERO_SPECIMENS.dark.width}
+                      height={HERO_SPECIMENS.dark.height}
                       decoding="async"
                       className="block w-full h-auto"
                     />
                   </div>
                   <div className="w-[92%] self-end rotate-[1deg] card-print-shadow rounded-[3px] overflow-hidden bg-[#2a2621]">
                     <img
-                      src={PRESET_SPECIMENS.photo.src}
-                      alt={PRESET_SPECIMENS.photo.alt}
-                      width={PRESET_SPECIMENS.photo.width}
-                      height={PRESET_SPECIMENS.photo.height}
+                      src={HERO_SPECIMENS.photo.src}
+                      alt={HERO_SPECIMENS.photo.alt}
+                      width={HERO_SPECIMENS.photo.width}
+                      height={HERO_SPECIMENS.photo.height}
                       decoding="async"
                       className="block w-full h-auto"
                     />
                   </div>
-                  <div className="w-[74%] self-start ml-3 -rotate-[1deg] card-print-shadow rounded-[3px] overflow-hidden bg-[#f2efe9]">
+                  <div className="w-[74%] self-start ml-3 -rotate-[1deg] card-print-shadow rounded-[3px] overflow-hidden bg-[#f4efe6]">
                     <img
-                      src={PRESET_SPECIMENS.list.src}
-                      alt={PRESET_SPECIMENS.list.alt}
-                      width={PRESET_SPECIMENS.list.width}
-                      height={PRESET_SPECIMENS.list.height}
+                      src={HERO_SPECIMENS.paper.src}
+                      alt={HERO_SPECIMENS.paper.alt}
+                      width={HERO_SPECIMENS.paper.width}
+                      height={HERO_SPECIMENS.paper.height}
                       decoding="async"
                       className="block w-full h-auto"
                     />
@@ -482,10 +515,10 @@ export function LandingPage() {
           <div className="max-w-[1220px] mx-auto px-5 sm:px-8 py-20 sm:py-24 flex flex-col sm:flex-row sm:items-end justify-between gap-8">
             <div>
               <h2
-                className="text-[36px] sm:text-[46px] font-normal leading-[1.06] tracking-[-0.022em] text-[#1b1a18] max-w-[16ch]"
+                className="text-[36px] sm:text-[46px] font-normal leading-[1.06] tracking-[-0.022em] text-[#1b1a18] max-w-[18ch]"
                 style={{ fontFamily: "'Gambarino', 'Boska', Georgia, serif" }}
               >
-                Ready to make your next card?
+                Paste your essay link and pick the lines.
               </h2>
             </div>
             <a

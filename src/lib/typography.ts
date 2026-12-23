@@ -60,7 +60,7 @@ export function getAutoFitBounds(
     case 'paper':
       return { max: isWide ? 124 : ratio === '4:5' ? 116 : 108, min: 24, step: isWide ? 1 : 2 };
     case 'book':
-      return { max: isWide ? 124 : ratio === '4:5' ? 98 : 90, min: 23, step: isWide ? 1 : 2 };
+      return { max: isWide ? 136 : ratio === '4:5' ? 168 : 156, min: 23, step: isWide ? 1 : 2 };
     case 'dark':
       return { max: isWide ? 118 : ratio === '4:5' ? 104 : 96, min: 23, step: isWide ? 1 : 2 };
     case 'photo':
@@ -88,6 +88,8 @@ export function getDisplayLineHeight(
     return 1.27;
   }
   if (kind === 'book') {
+    if (fontSize >= 112) return 1.04;
+    if (fontSize >= 88) return 1.08;
     if (fontSize >= 68) return 1.12;
     if (fontSize >= 50) return 1.18;
     if (fontSize >= 36) return 1.24;

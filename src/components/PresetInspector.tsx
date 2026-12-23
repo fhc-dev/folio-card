@@ -54,8 +54,14 @@ interface PresetInspectorProps {
   isPasteMode: boolean;
   pasteTitle: string;
   pasteAuthor: string;
+  pasteHandle: string;
   pastePublication: string;
-  onUpdatePasteMeta: (patch: { title?: string; author?: string; publication?: string }) => void;
+  onUpdatePasteMeta: (patch: {
+    title?: string;
+    author?: string;
+    authorHandle?: string;
+    publication?: string;
+  }) => void;
   lastExportLabel?: string | null;
 }
 
@@ -92,6 +98,7 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
   isPasteMode,
   pasteTitle,
   pasteAuthor,
+  pasteHandle,
   pastePublication,
   onUpdatePasteMeta,
   lastExportLabel,
@@ -267,6 +274,14 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
                 value={pasteAuthor}
                 onChange={(e) => onUpdatePasteMeta({ author: e.target.value })}
                 placeholder="Author (hidden when blank)"
+                className="w-full h-8 px-2.5 rounded-md bg-white border border-[#d6cfc3] text-[12px] text-[#1b1a18] placeholder:text-[#9c9487] focus:border-[#1b1a18]/50 outline-none"
+              />
+              <input
+                id="inspector-paste-handle"
+                type="text"
+                value={pasteHandle}
+                onChange={(e) => onUpdatePasteMeta({ authorHandle: e.target.value })}
+                placeholder="Handle e.g. @you (hidden when blank)"
                 className="w-full h-8 px-2.5 rounded-md bg-white border border-[#d6cfc3] text-[12px] text-[#1b1a18] placeholder:text-[#9c9487] focus:border-[#1b1a18]/50 outline-none"
               />
               <input

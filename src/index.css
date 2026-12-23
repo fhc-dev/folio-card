@@ -196,12 +196,15 @@ body {
   display: none !important;
 }
 
-/* Hanging punctuation & pretty wrap */
+/* Hanging punctuation, pretty wrap, and manual-only hyphenation */
 .editorial-text {
   hanging-punctuation: first allow-end last;
   text-wrap: pretty;
   font-kerning: normal;
   font-variant-ligatures: common-ligatures;
+  -webkit-hyphens: manual;
+  hyphens: manual;
+  overflow-wrap: break-word;
 }
 
 .tabular-nums {

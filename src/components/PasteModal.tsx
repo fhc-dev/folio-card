@@ -21,12 +21,13 @@ export const PasteModal: React.FC<PasteModalProps> = ({ onClose, onParsed }) => 
   const [rawText, setRawText] = useState('');
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
+  const [authorHandle, setAuthorHandle] = useState('');
   const [publication, setPublication] = useState('');
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!rawText.trim()) return;
-    const essay = parsePastedWriting({ rawText, title, author, publication });
+    const essay = parsePastedWriting({ rawText, title, author, authorHandle, publication });
     if (essay.blocks.length === 0) return;
     onParsed(essay);
   };
@@ -67,40 +68,56 @@ export const PasteModal: React.FC<PasteModalProps> = ({ onClose, onParsed }) => 
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="block">
               <span className="block text-[11px] font-medium uppercase tracking-[0.08em] text-[#7a7367] mb-1">
-                Title
+                Author (optional)
               </span>
               <input
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Optional essay title"
-                className="w-full h-9 px-3 rounded-md bg-white border border-[#d9d2c6] text-[13px] text-[#1b1a18] placeholder:text-[#9c9487] focus:border-[#1b1a18]/50 outline-none"
-              />
-            </label>
-            <label className="block">
-              <span className="block text-[11px] font-medium uppercase tracking-[0.08em] text-[#7a7367] mb-1">
-                Author
-              </span>
-              <input
+                id="paste-author-input"
                 type="text"
                 value={author}
                 onChange={(e) => setAuthor(e.target.value)}
-                placeholder="Your name"
+                placeholder="Author name"
                 className="w-full h-9 px-3 rounded-md bg-white border border-[#d9d2c6] text-[13px] text-[#1b1a18] placeholder:text-[#9c9487] focus:border-[#1b1a18]/50 outline-none"
               />
             </label>
             <label className="block">
               <span className="block text-[11px] font-medium uppercase tracking-[0.08em] text-[#7a7367] mb-1">
-                Publication
+                Handle (optional)
               </span>
               <input
+                id="paste-handle-input"
+                type="text"
+                value={authorHandle}
+                onChange={(e) => setAuthorHandle(e.target.value)}
+                placeholder="@handle"
+                className="w-full h-9 px-3 rounded-md bg-white border border-[#d9d2c6] text-[13px] text-[#1b1a18] placeholder:text-[#9c9487] focus:border-[#1b1a18]/50 outline-none"
+              />
+            </label>
+            <label className="block">
+              <span className="block text-[11px] font-medium uppercase tracking-[0.08em] text-[#7a7367] mb-1">
+                Publication (optional)
+              </span>
+              <input
+                id="paste-publication-input"
                 type="text"
                 value={publication}
                 onChange={(e) => setPublication(e.target.value)}
                 placeholder="Substack / newsletter"
+                className="w-full h-9 px-3 rounded-md bg-white border border-[#d9d2c6] text-[13px] text-[#1b1a18] placeholder:text-[#9c9487] focus:border-[#1b1a18]/50 outline-none"
+              />
+            </label>
+            <label className="block">
+              <span className="block text-[11px] font-medium uppercase tracking-[0.08em] text-[#7a7367] mb-1">
+                Title (optional)
+              </span>
+              <input
+                id="paste-title-input"
+                type="text"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="Essay title"
                 className="w-full h-9 px-3 rounded-md bg-white border border-[#d9d2c6] text-[13px] text-[#1b1a18] placeholder:text-[#9c9487] focus:border-[#1b1a18]/50 outline-none"
               />
             </label>

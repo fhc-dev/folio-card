@@ -4,6 +4,7 @@ interface PasteOptions {
   rawText: string;
   title?: string;
   author?: string;
+  authorHandle?: string;
   publication?: string;
 }
 
@@ -15,6 +16,7 @@ export function parsePastedWriting({
   rawText,
   title,
   author,
+  authorHandle,
   publication,
 }: PasteOptions): ImportedEssay {
   const normalized = rawText.replace(/\r\n/g, '\n').trim();
@@ -121,6 +123,7 @@ export function parsePastedWriting({
     title: title?.trim() || '',
     publication: publication?.trim() || '',
     author: author?.trim() || '',
+    authorHandle: authorHandle?.trim() || undefined,
     blocks,
   };
 }

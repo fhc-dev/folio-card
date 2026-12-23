@@ -146,11 +146,14 @@ export function App() {
   );
 
   const handleUpdatePasteMeta = useCallback(
-    (patch: { title?: string; author?: string; publication?: string }) => {
+    (patch: { title?: string; author?: string; authorHandle?: string; publication?: string }) => {
       setEssay((prev) => ({
         ...prev,
         ...(patch.title !== undefined ? { title: patch.title } : {}),
         ...(patch.author !== undefined ? { author: patch.author } : {}),
+        ...(patch.authorHandle !== undefined
+          ? { authorHandle: patch.authorHandle || undefined }
+          : {}),
         ...(patch.publication !== undefined ? { publication: patch.publication } : {}),
       }));
     },
@@ -503,6 +506,7 @@ export function App() {
           isPasteMode={essay.sourceType === 'paste'}
           pasteTitle={essay.title}
           pasteAuthor={essay.author}
+          pasteHandle={essay.authorHandle ?? ''}
           pastePublication={essay.publication ?? ''}
           onUpdatePasteMeta={handleUpdatePasteMeta}
           lastExportLabel={lastExportLabel}

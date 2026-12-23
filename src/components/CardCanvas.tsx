@@ -171,7 +171,7 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
     const authorLine = essay.author?.trim() || '';
     const handleLine = essay.authorHandle?.trim() || '';
     const showHeading = showTitle && Boolean(essay.title?.trim());
-    const showAuthorLine = showAuthor && Boolean(authorLine);
+    const showAuthorLine = showAuthor && (Boolean(authorLine) || Boolean(handleLine));
     const titleFontSize = (base: number) => {
       const len = essay.title?.length ?? 0;
       if (len > 82) return Math.max(12, base - 2.5);
@@ -588,9 +588,9 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
                     flexShrink: 0,
                   }}
                 >
-                  {authorLine}
+                  {authorLine || handleLine}
                 </span>
-                {handleLine && (
+                {authorLine && handleLine && (
                   <span
                     style={{
                       fontSize: isWide ? 16 : 17,
@@ -699,7 +699,7 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
                   fontSize,
                   lineHeight,
                   fontStyle: !isList && !isCode && leadSegment?.type === 'quote' ? 'italic' : 'normal',
-                  letterSpacing: '-0.008em',
+                  letterSpacing: !isList && !isCode && fontSize >= 88 ? '-0.024em' : '-0.008em',
                   color: preset.textColor,
                   textAlign: 'left',
                   textIndent: 0,
@@ -749,7 +749,13 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
                       color: preset.textColor,
                     }}
                   >
-                    {showAuthorLine ? authorLine : ''}
+                    {showAuthorLine ? authorLine || handleLine : ''}
+                    {showAuthorLine && authorLine && handleLine ? (
+                      <span style={{ color: preset.secondaryTextColor, fontStyle: 'normal', fontSize: 16 }}>
+                        {'  '}
+                        {handleLine}
+                      </span>
+                    ) : null}
                     {showAuthorLine && formattedDate ? (
                       <span style={{ color: preset.secondaryTextColor, fontStyle: 'normal', fontSize: 16 }}>
                         {'  ·  '}
@@ -891,8 +897,8 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
                   flexShrink: 0,
                 }}
               >
-                {authorLine}
-                {handleLine && (
+                {authorLine || handleLine}
+                {authorLine && handleLine && (
                   <span
                     style={{
                       fontFamily: preset.metaFont,
@@ -940,66 +946,70 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
       const hasPhotoHeader = Boolean(publicationLabel) || paletteSwatches.length > 0;
       const hasPhotoFooter = showAuthorLine || showHeading || Boolean(formattedDate);
 
+      const coverPad = isWide ? 18 : 16;
       const imageBlock = (
         <div
+          data-photo-cover-panel="true"
+          data-photo-src={safePhotoSrc ?? ''}
+          data-photo-surface={photoPalette.surface}
+          data-photo-pad={String(coverPad)}
           style={{
             position: 'relative',
             overflow: 'hidden',
             backgroundColor: photoPalette.surface,
             ...(isWide
               ? { width: '44%', height: '100%', flexShrink: 0 }
-              : { width: '100%', height: isTall ? '38%' : '37%', flexShrink: 0 }),
+              : { width: '100%', height: '42%', flexShrink: 0 }),
           }}
         >
           {safePhotoSrc ? (
-            isWide ? (
-              <>
-                {/* Blurred backdrop of the same CORS-safe image so 16:9 shows the whole cover cleanly */}
-                <img
-                  src={safePhotoSrc}
-                  alt=""
-                  aria-hidden="true"
-                  crossOrigin={/^https?:\/\//i.test(safePhotoSrc) ? 'anonymous' : undefined}
-                  style={{
-                    position: 'absolute',
-                    inset: -24,
-                    width: 'calc(100% + 48px)',
-                    height: 'calc(100% + 48px)',
-                    objectFit: 'cover',
-                    filter: 'blur(22px) brightness(0.66) saturate(1.08)',
-                    transform: 'scale(1.06)',
-                    display: 'block',
-                  }}
-                />
+            <>
+              {/* Blurred backdrop of the same CORS-safe image so every ratio shows the whole cover cleanly */}
+              <img
+                src={safePhotoSrc}
+                alt=""
+                aria-hidden="true"
+                crossOrigin={/^https?:\/\//i.test(safePhotoSrc) ? 'anonymous' : undefined}
+                style={{
+                  position: 'absolute',
+                  inset: -24,
+                  width: 'calc(100% + 48px)',
+                  height: 'calc(100% + 48px)',
+                  objectFit: 'cover',
+                  filter: 'blur(22px) brightness(0.66) saturate(1.08)',
+                  transform: 'scale(1.06)',
+                  display: 'block',
+                }}
+              />
+              <div
+                style={{
+                  position: 'relative',
+                  zIndex: 1,
+                  width: '100%',
+                  height: '100%',
+                  padding: coverPad,
+                  boxSizing: 'border-box',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
                 <img
                   src={safePhotoSrc}
                   alt={essay.title || 'Essay cover'}
                   crossOrigin={/^https?:\/\//i.test(safePhotoSrc) ? 'anonymous' : undefined}
                   style={{
-                    position: 'relative',
-                    zIndex: 1,
-                    width: '100%',
-                    height: '100%',
+                    maxWidth: '100%',
+                    maxHeight: '100%',
+                    width: 'auto',
+                    height: 'auto',
                     objectFit: 'contain',
-                    padding: 18,
-                    boxSizing: 'border-box',
+                    boxShadow: '0 6px 20px rgba(0, 0, 0, 0.30)',
                     display: 'block',
                   }}
                 />
-              </>
-            ) : (
-              <img
-                src={safePhotoSrc}
-                alt={essay.title || 'Essay cover'}
-                crossOrigin={/^https?:\/\//i.test(safePhotoSrc) ? 'anonymous' : undefined}
-                style={{
-                  width: '100%',
-                  height: '100%',
-                  objectFit: 'cover',
-                  display: 'block',
-                }}
-              />
-            )
+              </div>
+            </>
           ) : (
             <div
               style={{
@@ -1018,17 +1028,6 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
             >
               Upload Cover Photo
             </div>
-          )}
-          {!isWide && (
-            <div
-              style={{
-                position: 'absolute',
-                inset: 0,
-                background: `linear-gradient(to bottom, rgba(0,0,0,0) 70%, ${photoPalette.surface} 100%)`,
-                opacity: 0.36,
-                pointerEvents: 'none',
-              }}
-            />
           )}
         </div>
       );
@@ -1166,9 +1165,24 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
                           fontSize: isWide ? 18 : 19,
                           fontWeight: 500,
                           color: photoPalette.text,
+                          display: 'flex',
+                          alignItems: 'baseline',
+                          gap: 10,
+                          flexWrap: 'wrap',
                         }}
                       >
-                        {authorLine}
+                        <span>{authorLine || handleLine}</span>
+                        {authorLine && handleLine && (
+                          <span
+                            style={{
+                              fontSize: isWide ? 15 : 16,
+                              fontWeight: 400,
+                              color: photoPalette.secondaryText,
+                            }}
+                          >
+                            {handleLine}
+                          </span>
+                        )}
                       </div>
                     )}
                     {showHeading && (
@@ -1338,8 +1352,10 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
                 <span>
                   {showAuthorLine ? (
                     <>
-                      <strong style={{ color: preset.textColor, fontWeight: 600 }}>{authorLine}</strong>
-                      {handleLine ? ` · ${handleLine}` : ''}
+                      <strong style={{ color: preset.textColor, fontWeight: 600 }}>
+                        {authorLine || handleLine}
+                      </strong>
+                      {authorLine && handleLine ? ` · ${handleLine}` : ''}
                     </>
                   ) : (
                     publicationLabel

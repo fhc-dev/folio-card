@@ -59,20 +59,131 @@ export function supportsClipboardImageCopy(): boolean {
   );
 }
 
+function loadCorsImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    if (/^https?:\/\//i.test(src)) {
+      img.crossOrigin = 'anonymous';
+    }
+    img.onload = async () => {
+      try {
+        if (img.decode) await img.decode();
+      } catch {
+        // Already loaded via onload
+      }
+      resolve(img);
+    };
+    img.onerror = () => reject(new Error(`Failed to load image: ${src}`));
+    img.src = src;
+  });
+}
+
 function waitForImages(container: HTMLElement): Promise<void> {
   const imgs = Array.from(container.querySelectorAll('img'));
   if (imgs.length === 0) return Promise.resolve();
   return Promise.all(
-    imgs.map((img) => {
-      if (img.complete && img.naturalWidth > 0) return Promise.resolve();
-      return new Promise<void>((resolve) => {
-        const done = () => resolve();
-        img.addEventListener('load', done, { once: true });
-        img.addEventListener('error', done, { once: true });
-        setTimeout(done, 5000);
-      });
+    imgs.map(async (img) => {
+      if (!(img.complete && img.naturalWidth > 0)) {
+        await new Promise<void>((resolve) => {
+          const done = () => resolve();
+          img.addEventListener('load', done, { once: true });
+          img.addEventListener('error', done, { once: true });
+          setTimeout(done, 5000);
+        });
+      }
+      if (img.naturalWidth > 0 && img.decode) {
+        try {
+          await img.decode();
+        } catch {
+          // Ignore decode failures on broken/fallback images
+        }
+      }
     })
   ).then(() => undefined);
+}
+
+/**
+ * Draws the Photo preset's blurred backdrop + contained sharp cover directly onto the
+ * final 2x export canvas. This bypasses Chromium's SVG foreignObject race where
+ * CSS filter: blur() + object-fit: contain intermittently clips the cover into a strip.
+ */
+async function compositePhotoCoverPanel(
+  targetCanvas: HTMLCanvasElement,
+  rootElement: HTMLElement,
+  pixelRatio: number
+): Promise<void> {
+  const panel = rootElement.querySelector<HTMLElement>('[data-photo-cover-panel="true"]');
+  if (!panel) return;
+  const src = panel.dataset.photoSrc;
+  if (!src) return;
+
+  const rootRect = rootElement.getBoundingClientRect();
+  const panelRect = panel.getBoundingClientRect();
+  const x = Math.round((panelRect.left - rootRect.left) * pixelRatio);
+  const y = Math.round((panelRect.top - rootRect.top) * pixelRatio);
+  const w = Math.round(panelRect.width * pixelRatio);
+  const h = Math.round(panelRect.height * pixelRatio);
+  if (w <= 0 || h <= 0) return;
+
+  const surfaceColor = panel.dataset.photoSurface || '#26221E';
+  const pad = Math.round(Number(panel.dataset.photoPad || 18) * pixelRatio);
+
+  const img = await loadCorsImage(src);
+  const natW = img.naturalWidth;
+  const natH = img.naturalHeight;
+  if (natW <= 0 || natH <= 0) return;
+
+  const ctx = targetCanvas.getContext('2d');
+  if (!ctx) return;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+
+  // 1. Solid palette surface fallback behind blurred image
+  ctx.fillStyle = surfaceColor;
+  ctx.fillRect(x, y, w, h);
+
+  // 2. Enlarged blurred backdrop using object-cover math (no CSS edge bleed)
+  const bleed = Math.round(48 * pixelRatio);
+  const bgW = w + bleed * 2;
+  const bgH = h + bleed * 2;
+  const coverScale = Math.max(bgW / natW, bgH / natH) * 1.06;
+  const drawBgW = natW * coverScale;
+  const drawBgH = natH * coverScale;
+  const drawBgX = x - bleed + (bgW - drawBgW) / 2;
+  const drawBgY = y - bleed + (bgH - drawBgH) / 2;
+
+  ctx.save();
+  ctx.filter = `blur(${Math.round(22 * pixelRatio)}px) brightness(0.66) saturate(1.08)`;
+  ctx.drawImage(img, drawBgX, drawBgY, drawBgW, drawBgH);
+  ctx.restore();
+
+  // 3. Sharp full cover using exact object-contain math with generous padding
+  const innerW = Math.max(1, w - pad * 2);
+  const innerH = Math.max(1, h - pad * 2);
+  const containScale = Math.min(innerW / natW, innerH / natH);
+  const drawW = Math.round(natW * containScale);
+  const drawH = Math.round(natH * containScale);
+  const drawX = Math.round(x + (w - drawW) / 2);
+  const drawY = Math.round(y + (h - drawH) / 2);
+
+  // Subtle physical print drop shadow separating the cover from its blurred backdrop
+  ctx.save();
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.30)';
+  ctx.shadowBlur = Math.round(20 * pixelRatio);
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = Math.round(6 * pixelRatio);
+  ctx.drawImage(img, drawX, drawY, drawW, drawH);
+  ctx.restore();
+
+  // Re-draw crisp cover on top without shadow bleed
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, drawX, drawY, drawW, drawH);
+
+  ctx.restore();
 }
 
 /**
@@ -162,6 +273,7 @@ export async function renderCardPngBlob({
   presetId,
 }: RenderPngOptions): Promise<RenderedPng> {
   const spec = RATIO_SPECS[ratio];
+  const pixelRatio = 2;
 
   // Explicitly verify every self-hosted font family/weight used by this preset
   await ensurePresetFontsLoaded(presetId);
@@ -172,18 +284,43 @@ export async function renderCardPngBlob({
     requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
   );
 
-  const canvas = await toCanvas(element, {
-    width: spec.width,
-    height: spec.height,
-    pixelRatio: 2,
-    cacheBust: false,
-    skipAutoScale: true,
-    style: {
-      transform: 'none',
-      transformOrigin: 'top left',
-      margin: '0',
-    },
-  });
+  // Temporarily hide Photo panel inner DOM images during html-to-image serialization
+  // so we never trigger Chromium's foreignObject blur/contain strip glitch, then
+  // deterministically composite the cover directly onto the 2x output canvas.
+  const photoPanel = element.querySelector<HTMLElement>('[data-photo-cover-panel="true"]');
+  const hasPhotoSrc = Boolean(photoPanel?.dataset.photoSrc);
+  const hiddenChildren: Array<{ el: HTMLElement; prev: string }> = [];
+  if (photoPanel && hasPhotoSrc) {
+    Array.from(photoPanel.children).forEach((child) => {
+      if (child instanceof HTMLElement) {
+        hiddenChildren.push({ el: child, prev: child.style.visibility });
+        child.style.visibility = 'hidden';
+      }
+    });
+  }
+
+  let canvas: HTMLCanvasElement;
+  try {
+    canvas = await toCanvas(element, {
+      width: spec.width,
+      height: spec.height,
+      pixelRatio,
+      cacheBust: false,
+      skipAutoScale: true,
+      style: {
+        transform: 'none',
+        transformOrigin: 'top left',
+        margin: '0',
+      },
+    });
+    if (photoPanel && hasPhotoSrc) {
+      await compositePhotoCoverPanel(canvas, element, pixelRatio);
+    }
+  } finally {
+    hiddenChildren.forEach(({ el, prev }) => {
+      el.style.visibility = prev;
+    });
+  }
 
   return encodeQuantizedPng(canvas, presetId);
 }
