@@ -61,8 +61,8 @@ const PRESET_SPECIMENS: Record<string, PresetSpecimen> = {
     name: 'Editorial Paper',
     ratio: '1:1',
     source: 'Noahpinion',
-    src: '/landing/editorial-paper-rabbits-1x1.webp',
-    alt: 'Editorial Paper 1:1 card showing a quote from How to Take Care of Rabbits by Noah Smith',
+    src: '/landing/editorial-paper-rabbits-floor-1x1.webp',
+    alt: 'Editorial Paper 1:1 card showing a full-frame passage about spending floor time with rabbits from How to Take Care of Rabbits by Noah Smith',
     width: 1080,
     height: 1080,
   },
@@ -104,18 +104,36 @@ const HOW_IT_WORKS_STEPS = [
     title: 'Paste a link (or paste text)',
     detail:
       'Drop in a Substack essay, Note, Ghost post, or blog URL. For drafts or paid posts, switch to Paste Text.',
+    visual: {
+      src: '/landing/step-01-import.webp',
+      alt: 'Folio Card studio URL field with a Substack article link and Import, Sample, and Paste controls',
+      width: 640,
+      height: 141,
+    },
   },
   {
     number: '02',
     title: 'Pick a passage or list',
     detail:
       'Choose a paragraph, pull quote, or numbered list from the essay. Click any word to mark it with a hand-drawn highlight.',
+    visual: {
+      src: '/landing/step-02-picker.webp',
+      alt: 'Folio Card block picker showing filter tabs and a selected pull quote card',
+      width: 580,
+      height: 341,
+    },
   },
   {
     number: '03',
     title: 'Export PNG in 1:1, 16:9, 4:5',
     detail:
       'Download a crisp 2x PNG sized for Substack Notes, X, or LinkedIn — or copy the image directly to your clipboard.',
+    visual: {
+      src: '/landing/step-03-format.webp',
+      alt: 'Folio Card format selector showing 1:1 Notes, 16:9 X, and 4:5 LinkedIn options at 2160 by 2160 pixels',
+      width: 574,
+      height: 180,
+    },
   },
 ];
 
@@ -407,21 +425,36 @@ export function LandingPage() {
                 {HOW_IT_WORKS_STEPS.map((step) => (
                   <li
                     key={step.number}
-                    className="grid grid-cols-[44px_1fr] sm:grid-cols-[64px_1fr] gap-4 py-7 border-b border-[#dfd9cf] items-baseline"
+                    className="grid grid-cols-1 md:grid-cols-[1fr_268px] gap-4 md:gap-8 py-7 border-b border-[#dfd9cf] items-center"
                   >
-                    <span
-                      className="text-[13px] text-[#a34a32] tabular-nums tracking-[0.04em]"
-                      style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}
-                    >
-                      {step.number}
-                    </span>
-                    <div>
-                      <h3 className="text-[19px] sm:text-[21px] font-medium text-[#1b1a18] tracking-[-0.015em]">
-                        {step.title}
-                      </h3>
-                      <p className="mt-1.5 text-[15px] leading-[1.6] text-[#5c574f] max-w-[56ch]">
-                        {step.detail}
-                      </p>
+                    <div className="grid grid-cols-[44px_1fr] sm:grid-cols-[52px_1fr] gap-4 items-baseline min-w-0">
+                      <span
+                        className="text-[13px] text-[#a34a32] tabular-nums tracking-[0.04em]"
+                        style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}
+                      >
+                        {step.number}
+                      </span>
+                      <div className="min-w-0">
+                        <h3 className="text-[19px] sm:text-[21px] font-medium text-[#1b1a18] tracking-[-0.015em]">
+                          {step.title}
+                        </h3>
+                        <p className="mt-1.5 text-[15px] leading-[1.6] text-[#5c574f] max-w-[46ch]">
+                          {step.detail}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="pl-[60px] sm:pl-[68px] md:pl-0 w-full max-w-[340px] md:max-w-none">
+                      <div className="rounded-[5px] overflow-hidden border border-[#dfd9cf] bg-[#f8f6f2]">
+                        <img
+                          src={step.visual.src}
+                          alt={step.visual.alt}
+                          width={step.visual.width}
+                          height={step.visual.height}
+                          loading="lazy"
+                          decoding="async"
+                          className="block w-full h-auto"
+                        />
+                      </div>
                     </div>
                   </li>
                 ))}
