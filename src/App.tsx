@@ -64,6 +64,8 @@ export function App() {
   const [essay, setEssay] = useState<ImportedEssay>(SAMPLE_ESSAY);
   const [selectedBlockIds, setSelectedBlockIds] = useState<string[]>([SAMPLE_ESSAY.blocks[0].id]);
   const [setBlockIds, setSetBlockIds] = useState<string[]>([]);
+  const [isSetMode, setIsSetMode] = useState(false);
+  const presetBeforeSetRef = useRef<PresetId | null>(null);
   const [activePresetId, setActivePresetId] = useState<PresetId>(
     initialPrefs.presetId ?? 'editorial-paper'
   );
@@ -93,6 +95,7 @@ export function App() {
 
   const [batchJob, setBatchJob] = useState<BatchRenderJob | null>(null);
   const [batchProgressLabel, setBatchProgressLabel] = useState<string | null>(null);
+  const [batchExportKind, setBatchExportKind] = useState<'all-sizes' | 'card-set' | null>(null);
   const batchReadyResolverRef = useRef<(() => void) | null>(null);
   const batchExportRef = useRef<HTMLDivElement | null>(null);
 
@@ -158,10 +161,15 @@ export function App() {
     [activePresetId]
   );
 
-  // Non-mutating copy used solely for rendering & exporting cards when Brand kit is enabled
-  const brandEssay = useMemo(() => applyBrandKit(essay, brandKit), [brandKit, essay]);
+  // Non-mutating copy used solely for rendering & exporting cards when Brand kit is enabled.
+  // Photo preset ignores brand accent completely so cover/default palette stays untouched.
+  const applyBrandAccent = activePresetId !== 'photo-palette';
+  const brandEssay = useMemo(
+    () => applyBrandKit(essay, brandKit, { applyAccent: applyBrandAccent }),
+    [applyBrandAccent, brandKit, essay]
+  );
   const validBrandAccent = brandKit.enabled ? normalizeHexColor(brandKit.accentColor) : null;
-  const effectiveUseSourceAccent = Boolean(validBrandAccent) || useSourceAccent;
+  const effectiveUseSourceAccent = Boolean(validBrandAccent && applyBrandAccent) || useSourceAccent;
 
   const cleanBlocks = useMemo(() => {
     const filtered = essay.blocks.filter((b) => !b.junk);
@@ -189,12 +197,13 @@ export function App() {
   }, [cleanBlocks, activeBlock.id]);
 
   // Automatically fall back to Editorial Paper if a non-list block is active while List/Framework is selected
+  // (skipped during card-set selection so checking paragraphs never alters or persists a preset change)
   useEffect(() => {
-    if (activePresetId === 'list-framework' && !isListSelected) {
+    if (!isSetMode && activePresetId === 'list-framework' && !isListSelected) {
       setActivePresetId('editorial-paper');
       setExportError(null);
     }
-  }, [activePresetId, isListSelected]);
+  }, [activePresetId, isListSelected, isSetMode]);
 
   const previewScale = useMemo(() => {
     const spec = RATIO_SPECS[ratio];
@@ -273,8 +282,13 @@ export function App() {
     setSelectedBlockIds((prev) => (prev.length > 0 ? [prev[0]] : [cleanBlocks[0].id]));
   }, [cleanBlocks]);
 
+  const exportActive = isExporting || isCopying;
+  const isBatchExporting = Boolean(batchProgressLabel);
+  const anyExportBusy = exportActive || isBatchExporting;
+
   const handleToggleWord = useCallback(
     (wordKey: string) => {
+      if (anyExportBusy) return;
       setHighlights((prev) => {
         const next = { ...prev };
         if (next[wordKey] === activeHighlightColor) {
@@ -285,7 +299,7 @@ export function App() {
         return next;
       });
     },
-    [activeHighlightColor]
+    [activeHighlightColor, anyExportBusy]
   );
 
   const handleClearBlockHighlights = useCallback(() => {
@@ -303,11 +317,26 @@ export function App() {
     setBrandKit((prev) => ({ ...prev, ...patch }));
   }, []);
 
+  const handleToggleSetMode = useCallback(() => {
+    setIsSetMode((prev) => {
+      if (!prev) {
+        presetBeforeSetRef.current = activePresetId;
+        return true;
+      }
+      const saved = presetBeforeSetRef.current;
+      presetBeforeSetRef.current = null;
+      if (saved && saved !== activePresetId) {
+        setActivePresetId(saved);
+      }
+      return false;
+    });
+  }, [activePresetId]);
+
   const handleToggleSetBlock = useCallback((block: EssayBlock) => {
+    // Do not change selectedBlockIds or activePresetId just because a passage is checked for a set
     setSetBlockIds((prev) =>
       prev.includes(block.id) ? prev.filter((id) => id !== block.id) : [...prev, block.id]
     );
-    setSelectedBlockIds([block.id]);
   }, []);
 
   const handleClearSet = useCallback(() => {
@@ -318,6 +347,8 @@ export function App() {
     setEssay(SAMPLE_ESSAY);
     setSelectedBlockIds([SAMPLE_ESSAY.blocks[0].id]);
     setSetBlockIds([]);
+    setIsSetMode(false);
+    presetBeforeSetRef.current = null;
     setHighlights(SAMPLE_INITIAL_HIGHLIGHTS);
     setCustomPhotoUrl(null);
     setImportError(null);
@@ -343,6 +374,8 @@ export function App() {
       const best = pickDefaultBlock(imported.blocks) ?? imported.blocks[0];
       setSelectedBlockIds([best.id]);
       setSetBlockIds([]);
+      setIsSetMode(false);
+      presetBeforeSetRef.current = null;
       setHighlights({});
       setCustomPhotoUrl(null);
       if (imported.accentColor) {
@@ -377,6 +410,8 @@ export function App() {
     const best = pickDefaultBlock(parsed.blocks) ?? parsed.blocks[0];
     setSelectedBlockIds([best.id]);
     setSetBlockIds([]);
+    setIsSetMode(false);
+    presetBeforeSetRef.current = null;
     setHighlights({});
     setCustomPhotoUrl(null);
     setImportError(null);
@@ -397,10 +432,6 @@ export function App() {
     },
     [activeBlockIndex, cleanBlocks]
   );
-
-  const exportActive = isExporting || isCopying;
-  const isBatchExporting = Boolean(batchProgressLabel);
-  const anyExportBusy = exportActive || isBatchExporting;
 
   const waitForExportNode = async (): Promise<HTMLElement> => {
     await new Promise<void>((resolve) =>
@@ -479,6 +510,7 @@ export function App() {
     if (anyExportBusy) return;
     setExportError(null);
     setExportSuccess(false);
+    setBatchExportKind('all-sizes');
     const total = ALL_EXPORT_RATIOS.length;
     const entries: Array<{ name: string; data: Uint8Array }> = [];
     let totalBytes = 0;
@@ -512,6 +544,7 @@ export function App() {
       batchReadyResolverRef.current = null;
       setBatchJob(null);
       setBatchProgressLabel(null);
+      setBatchExportKind(null);
     }
   }, [activeBlock, activePreset, anyExportBusy, brandEssay.title, renderBatchJob, selectedBlocks]);
 
@@ -519,6 +552,7 @@ export function App() {
     if (anyExportBusy || orderedSetBlocks.length === 0) return;
     setExportError(null);
     setExportSuccess(false);
+    setBatchExportKind('card-set');
     const exportBlocks = orderedSetBlocks.slice(0, CARD_SET_MAX);
     const total = exportBlocks.length;
     const entries: Array<{ name: string; data: Uint8Array }> = [];
@@ -557,6 +591,7 @@ export function App() {
       batchReadyResolverRef.current = null;
       setBatchJob(null);
       setBatchProgressLabel(null);
+      setBatchExportKind(null);
     }
   }, [activePreset, anyExportBusy, brandEssay.title, orderedSetBlocks, ratio, renderBatchJob]);
 
@@ -593,16 +628,20 @@ export function App() {
         {/* Desktop left / Mobile order 3: Essay Block Picker */}
         <BlockPicker
           essay={essay}
+          activePresetId={activePresetId}
           selectedBlockIds={selectedBlockIds}
           onSelectBlock={handleSelectSingleBlock}
           onToggleJoinBlock={handleToggleJoinBlock}
           onClearJoin={handleClearJoin}
+          isSetMode={isSetMode}
+          onToggleSetMode={handleToggleSetMode}
           setBlockIds={setBlockIds}
           onToggleSetBlock={handleToggleSetBlock}
           onClearSet={handleClearSet}
           onExportCardSet={handleExportCardSet}
           isBatchExporting={anyExportBusy}
           batchProgressLabel={batchProgressLabel}
+          batchExportKind={batchExportKind}
           importError={importError}
         />
 
@@ -633,9 +672,9 @@ export function App() {
               <button
                 type="button"
                 onClick={() => handleStepBlock(-1)}
-                disabled={cleanBlocks.length <= 1}
+                disabled={cleanBlocks.length <= 1 || anyExportBusy}
                 aria-label="Previous block"
-                className="p-1 rounded-full hover:bg-[#ebe5da] disabled:opacity-35 cursor-pointer transition-colors"
+                className="p-1 rounded-full hover:bg-[#ebe5da] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-colors"
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
               </button>
@@ -650,9 +689,9 @@ export function App() {
               <button
                 type="button"
                 onClick={() => handleStepBlock(1)}
-                disabled={cleanBlocks.length <= 1}
+                disabled={cleanBlocks.length <= 1 || anyExportBusy}
                 aria-label="Next block"
-                className="p-1 rounded-full hover:bg-[#ebe5da] disabled:opacity-35 cursor-pointer transition-colors"
+                className="p-1 rounded-full hover:bg-[#ebe5da] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-colors"
               >
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
@@ -706,6 +745,7 @@ export function App() {
           onExportPng={handleExportPng}
           onExportAllSizes={handleExportAllSizes}
           batchProgressLabel={batchProgressLabel}
+          batchExportKind={batchExportKind}
           cardSetCount={orderedSetBlocks.length}
           cardSetOverCap={cardSetOverCap}
           onExportCardSet={handleExportCardSet}
@@ -755,12 +795,12 @@ export function App() {
           aria-label="Export all 3 sizes as ZIP"
           className="h-10 px-2.5 rounded-md bg-white border border-[#cfc7b9] text-[#1b1a18] text-[12px] font-medium inline-flex items-center justify-center gap-1 disabled:opacity-50 shrink-0"
         >
-          {isBatchExporting ? (
+          {batchExportKind === 'all-sizes' && isBatchExporting ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin" />
           ) : (
             <>
               <Archive className="w-3.5 h-3.5 text-[#a34a32]" />
-              <span>ZIP</span>
+              <span>3 sizes</span>
             </>
           )}
         </button>

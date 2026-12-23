@@ -14,20 +14,24 @@ import {
   Quote,
 } from 'lucide-react';
 import { CARD_SET_MAX } from '../lib/batchExport';
-import type { BlockType, EssayBlock, ImportedEssay } from '../types/folio';
+import type { BlockType, EssayBlock, ImportedEssay, PresetId } from '../types/folio';
 
 interface BlockPickerProps {
   essay: ImportedEssay;
+  activePresetId: PresetId;
   selectedBlockIds: string[];
   onSelectBlock: (block: EssayBlock) => void;
   onToggleJoinBlock: (block: EssayBlock) => void;
   onClearJoin: () => void;
+  isSetMode: boolean;
+  onToggleSetMode: () => void;
   setBlockIds: string[];
   onToggleSetBlock: (block: EssayBlock) => void;
   onClearSet: () => void;
   onExportCardSet: () => void;
   isBatchExporting: boolean;
   batchProgressLabel?: string | null;
+  batchExportKind?: 'all-sizes' | 'card-set' | null;
   importError?: string | null;
 }
 
@@ -35,21 +39,24 @@ type FilterTab = 'all' | 'quote' | 'list' | 'paragraph' | 'code';
 
 export const BlockPicker: React.FC<BlockPickerProps> = ({
   essay,
+  activePresetId,
   selectedBlockIds,
   onSelectBlock,
   onToggleJoinBlock,
   onClearJoin,
+  isSetMode,
+  onToggleSetMode,
   setBlockIds,
   onToggleSetBlock,
   onClearSet,
   onExportCardSet,
   isBatchExporting,
   batchProgressLabel,
+  batchExportKind,
   importError,
 }) => {
   const [filter, setFilter] = useState<FilterTab>('all');
   const [showFiltered, setShowFiltered] = useState(false);
-  const [isSetMode, setIsSetMode] = useState(false);
 
   const cleanBlocks = useMemo(
     () => essay.blocks.filter((b) => !b.junk),
@@ -71,10 +78,21 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
     return cleanBlocks.filter((b) => b.type === filter);
   }, [cleanBlocks, filter]);
 
-  const orderedSetIds = useMemo(() => {
+  const orderedSetBlocks = useMemo(() => {
     const selectedSet = new Set(setBlockIds);
-    return cleanBlocks.filter((b) => selectedSet.has(b.id)).map((b) => b.id);
+    return cleanBlocks.filter((b) => selectedSet.has(b.id));
   }, [cleanBlocks, setBlockIds]);
+
+  const orderedSetIds = useMemo(
+    () => orderedSetBlocks.map((b) => b.id),
+    [orderedSetBlocks]
+  );
+
+  const hasNonListInSet = useMemo(
+    () => orderedSetBlocks.slice(0, CARD_SET_MAX).some((b) => b.type !== 'list'),
+    [orderedSetBlocks]
+  );
+  const showListFallbackNote = activePresetId === 'list-framework' && hasNonListInSet;
 
   const setOrderMap = useMemo(() => {
     const map = new Map<string, number>();
@@ -184,6 +202,7 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
       >
         <button
           type="button"
+          disabled={isBatchExporting}
           onClick={() => {
             if (showSetCheckbox) {
               onToggleSetBlock(block);
@@ -191,7 +210,9 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
               onSelectBlock(block);
             }
           }}
-          className={`w-full text-left p-3 ${showJoinBtn || showSetCheckbox ? 'pr-10' : 'pr-3'} cursor-pointer block`}
+          className={`w-full text-left p-3 ${showJoinBtn || showSetCheckbox ? 'pr-10' : 'pr-3'} ${
+            isBatchExporting ? 'cursor-not-allowed' : 'cursor-pointer'
+          } block`}
         >
           <div className="flex items-center justify-between gap-2 mb-1">
             <span
@@ -259,13 +280,16 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
           <button
             type="button"
             id={`set-toggle-${block.id}`}
+            disabled={isBatchExporting}
             onClick={(e) => {
               e.stopPropagation();
               onToggleSetBlock(block);
             }}
             aria-label={inSet ? `Remove passage ${setOrder} from card set` : 'Add passage to card set'}
             aria-pressed={inSet}
-            className={`absolute top-2.5 right-2 w-6 h-6 rounded flex items-center justify-center border text-[10.5px] font-medium tabular-nums transition-colors cursor-pointer ${
+            className={`absolute top-2.5 right-2 w-6 h-6 rounded flex items-center justify-center border text-[10.5px] font-medium tabular-nums transition-colors ${
+              isBatchExporting ? 'opacity-55 cursor-not-allowed' : 'cursor-pointer'
+            } ${
               inSet && !skippedByCap
                 ? 'bg-[#a34a32] border-[#a34a32] text-white'
                 : inSet && skippedByCap
@@ -356,8 +380,11 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
           <button
             type="button"
             id="toggle-card-set-mode-btn"
-            onClick={() => setIsSetMode((v) => !v)}
-            className={`inline-flex items-center gap-1.5 text-[11.5px] font-medium px-2.5 py-1 rounded border transition-colors cursor-pointer ${
+            disabled={isBatchExporting}
+            onClick={onToggleSetMode}
+            className={`inline-flex items-center gap-1.5 text-[11.5px] font-medium px-2.5 py-1 rounded border transition-colors ${
+              isBatchExporting ? 'opacity-55 cursor-not-allowed' : 'cursor-pointer'
+            } ${
               isSetMode
                 ? 'bg-[#1b1a18] border-[#1b1a18] text-[#f8f6f2]'
                 : 'bg-transparent border-[#d8d0c2] text-[#454038] hover:bg-[#efebe3]'
@@ -370,8 +397,9 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
             <button
               type="button"
               id="clear-card-set-btn"
+              disabled={isBatchExporting}
               onClick={onClearSet}
-              className="text-[11px] text-[#7a7367] hover:text-[#a34a32] cursor-pointer transition-colors"
+              className="text-[11px] text-[#7a7367] hover:text-[#a34a32] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
             >
               Clear ({orderedSetIds.length})
             </button>
@@ -395,6 +423,11 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
                 </span>
               )}
             </div>
+            {showListFallbackNote && (
+              <p className="text-[11px] leading-snug text-[#6a6357]">
+                Non-list passages use Editorial Paper
+              </p>
+            )}
             {isOverCap && (
               <p
                 role="status"
@@ -409,9 +442,9 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
                 id="picker-export-set-btn"
                 onClick={onExportCardSet}
                 disabled={isBatchExporting}
-                className="w-full h-8 px-2.5 rounded-md bg-[#1b1a18] text-[#f8f6f2] text-[12px] font-medium inline-flex items-center justify-center gap-1.5 hover:bg-[#2f2c27] disabled:opacity-60 transition-colors cursor-pointer"
+                className="w-full h-8 px-2.5 rounded-md bg-[#1b1a18] text-[#f8f6f2] text-[12px] font-medium inline-flex items-center justify-center gap-1.5 hover:bg-[#2f2c27] disabled:opacity-60 disabled:cursor-not-allowed transition-colors cursor-pointer"
               >
-                {isBatchExporting && batchProgressLabel ? (
+                {batchExportKind === 'card-set' && batchProgressLabel ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     <span>{batchProgressLabel}</span>

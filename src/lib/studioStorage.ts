@@ -59,21 +59,31 @@ export function normalizeHexColor(input?: string | null): string | null {
   return `#${match[1].toUpperCase()}`;
 }
 
+export interface ApplyBrandKitOptions {
+  /** Set false for presets (such as Photo + Cover Palette) that must ignore the brand accent. */
+  applyAccent?: boolean;
+}
+
 /**
  * Applies an enabled brand kit to a shallow copy of the essay for rendering.
  * Never mutates the input essay. Empty brand fields leave source values untouched;
  * invalid accent hex strings are ignored.
  */
-export function applyBrandKit(essay: ImportedEssay, brand: BrandKit): ImportedEssay {
+export function applyBrandKit(
+  essay: ImportedEssay,
+  brand: BrandKit,
+  options?: ApplyBrandKitOptions
+): ImportedEssay {
   if (!brand.enabled) {
     return essay;
   }
 
+  const applyAccent = options?.applyAccent ?? true;
   const next: ImportedEssay = { ...essay };
   const name = brand.name.trim();
   const handle = brand.handle.trim();
   const publication = brand.publication.trim();
-  const accent = normalizeHexColor(brand.accentColor);
+  const accent = applyAccent ? normalizeHexColor(brand.accentColor) : null;
 
   if (name) {
     next.author = name;

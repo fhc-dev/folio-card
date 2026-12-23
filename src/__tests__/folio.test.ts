@@ -399,6 +399,45 @@ describe('brand kit validation & application', () => {
     expect(pasted.author).toBe('Paste Author');
   });
 
+  it('skips brand accent when applyAccent is false (e.g. Photo preset)', () => {
+    const pastedNoAccent: ImportedEssay = {
+      sourceUrl: 'pasted://local',
+      sourceType: 'paste',
+      title: '',
+      publication: '',
+      author: '',
+      blocks: [{ id: 'p1', type: 'paragraph', text: 'Pasted quote.' }],
+    };
+    const forPhoto = applyBrandKit(
+      pastedNoAccent,
+      {
+        enabled: true,
+        name: 'Studio Owner',
+        handle: '@owner',
+        publication: 'My Newsletter',
+        accentColor: '#2C4A3E',
+      },
+      { applyAccent: false }
+    );
+    expect(forPhoto.author).toBe('Studio Owner');
+    expect(forPhoto.authorHandle).toBe('@owner');
+    expect(forPhoto.publication).toBe('My Newsletter');
+    expect(forPhoto.accentColor).toBeUndefined();
+
+    const importedForPhoto = applyBrandKit(
+      sampleEssay,
+      {
+        enabled: true,
+        name: 'Studio Owner',
+        handle: '@owner',
+        publication: 'My Newsletter',
+        accentColor: '#2C4A3E',
+      },
+      { applyAccent: false }
+    );
+    expect(importedForPhoto.accentColor).toBe('#123456');
+  });
+
   it('sanitizes stored brand kit and handles throwing storage safely', () => {
     expect(
       validateBrandKit({
