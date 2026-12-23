@@ -116,16 +116,34 @@ export function App() {
   }, [brandKit]);
 
   useEffect(() => {
+    // While card-set mode is open, preset and highlight changes are temporary.
+    // Keep persisting the values captured before set mode so reloading mid-set-mode
+    // never overwrites the writer's earlier choice.
+    const presetToPersist =
+      isSetMode && presetBeforeSetRef.current ? presetBeforeSetRef.current : preferredPresetId;
+    const highlightToPersist =
+      isSetMode && highlightBeforeSetRef.current
+        ? highlightBeforeSetRef.current
+        : activeHighlightColor;
     savePreferences({
-      presetId: preferredPresetId,
+      presetId: presetToPersist,
       ratio,
       showTitle,
       showAuthor,
       showDate,
       useSourceAccent,
-      activeHighlightColor,
+      activeHighlightColor: highlightToPersist,
     });
-  }, [activeHighlightColor, preferredPresetId, ratio, showAuthor, showDate, showTitle, useSourceAccent]);
+  }, [
+    activeHighlightColor,
+    isSetMode,
+    preferredPresetId,
+    ratio,
+    showAuthor,
+    showDate,
+    showTitle,
+    useSourceAccent,
+  ]);
 
   useEffect(() => {
     if (!batchJob) return;
