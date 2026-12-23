@@ -67,10 +67,12 @@ export function App() {
   const [setBlockIds, setSetBlockIds] = useState<string[]>([]);
   const [isSetMode, setIsSetMode] = useState(false);
   const presetBeforeSetRef = useRef<PresetId | null>(null);
+  const overrideBeforeSetRef = useRef<PresetId | null>(null);
   const highlightBeforeSetRef = useRef<HighlightColorId | null>(null);
   const [preferredPresetId, setPreferredPresetId] = useState<PresetId>(
     initialPrefs.presetId ?? 'editorial-paper'
   );
+  const [displayPresetOverride, setDisplayPresetOverride] = useState<PresetId | null>(null);
   const [ratio, setRatio] = useState<AspectRatio>(initialPrefs.ratio ?? '1:1');
   const [highlights, setHighlights] = useState<WordHighlightMap>(SAMPLE_INITIAL_HIGHLIGHTS);
   const [activeHighlightColor, setActiveHighlightColor] = useState<HighlightColorId>(
@@ -183,11 +185,11 @@ export function App() {
     return idx >= 0 ? idx : 0;
   }, [cleanBlocks, activeBlock.id]);
 
-  // Automatically display Editorial Paper when List/Framework is saved but a non-list block is active,
+  // Automatically display Editorial Paper when List/Framework is active but a non-list block is selected,
   // without overwriting the writer's saved preset preference.
   const activePresetId = useMemo(
-    () => resolveEffectivePresetId(preferredPresetId, isListSelected),
-    [isListSelected, preferredPresetId]
+    () => resolveEffectivePresetId(preferredPresetId, isListSelected, displayPresetOverride),
+    [displayPresetOverride, isListSelected, preferredPresetId]
   );
 
   const activePreset = useMemo(
@@ -227,6 +229,7 @@ export function App() {
       if (id === 'list-framework' && !isListSelected) {
         return;
       }
+      setDisplayPresetOverride(null);
       setPreferredPresetId(id);
       setExportError(null);
       const preset = PRESETS.find((p) => p.id === id);
@@ -320,22 +323,26 @@ export function App() {
   const handleToggleSetMode = useCallback(() => {
     if (!isSetMode) {
       presetBeforeSetRef.current = preferredPresetId;
+      overrideBeforeSetRef.current = displayPresetOverride;
       highlightBeforeSetRef.current = activeHighlightColor;
       setIsSetMode(true);
       return;
     }
     const savedPreset = presetBeforeSetRef.current;
+    const savedOverride = overrideBeforeSetRef.current;
     const savedHighlight = highlightBeforeSetRef.current;
     presetBeforeSetRef.current = null;
+    overrideBeforeSetRef.current = null;
     highlightBeforeSetRef.current = null;
-    if (savedPreset && savedPreset !== preferredPresetId) {
+    if (savedPreset && (savedPreset !== preferredPresetId || savedOverride !== displayPresetOverride)) {
       setPreferredPresetId(savedPreset);
+      setDisplayPresetOverride(savedOverride);
       if (savedHighlight) {
         setActiveHighlightColor(savedHighlight);
       }
     }
     setIsSetMode(false);
-  }, [activeHighlightColor, isSetMode, preferredPresetId]);
+  }, [activeHighlightColor, displayPresetOverride, isSetMode, preferredPresetId]);
 
   const handleToggleSetBlock = useCallback((block: EssayBlock) => {
     // Do not change selectedBlockIds or activePresetId just because a passage is checked for a set
@@ -354,7 +361,9 @@ export function App() {
     setSetBlockIds([]);
     setIsSetMode(false);
     presetBeforeSetRef.current = null;
+    overrideBeforeSetRef.current = null;
     highlightBeforeSetRef.current = null;
+    setDisplayPresetOverride(null);
     setHighlights(SAMPLE_INITIAL_HIGHLIGHTS);
     setCustomPhotoUrl(null);
     setImportError(null);
@@ -382,7 +391,9 @@ export function App() {
       setSetBlockIds([]);
       setIsSetMode(false);
       presetBeforeSetRef.current = null;
+      overrideBeforeSetRef.current = null;
       highlightBeforeSetRef.current = null;
+      setDisplayPresetOverride(null);
       setHighlights({});
       setCustomPhotoUrl(null);
       if (imported.accentColor) {
@@ -416,7 +427,9 @@ export function App() {
     setSetBlockIds([]);
     setIsSetMode(false);
     presetBeforeSetRef.current = null;
+    overrideBeforeSetRef.current = null;
     highlightBeforeSetRef.current = null;
+    setDisplayPresetOverride(best.type === 'list' ? 'list-framework' : null);
     setHighlights({});
     setCustomPhotoUrl(null);
     setImportError(null);

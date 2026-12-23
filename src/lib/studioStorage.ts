@@ -153,17 +153,21 @@ export function validatePreferences(raw: unknown): StudioPreferences {
 
 /**
  * Resolves which preset should render for the currently selected block without
- * overwriting the user's saved preset preference. When `list-framework` is saved
- * and the selected block is not a list, Editorial Paper is displayed temporarily.
+ * overwriting the user's saved preset preference. An optional transient display
+ * override (e.g. auto-showing List / Framework for pasted lists) takes precedence
+ * for display only. When `list-framework` is active and the selected block is not
+ * a list, Editorial Paper is displayed temporarily.
  */
 export function resolveEffectivePresetId(
   preferredPresetId: PresetId,
-  isListSelected: boolean
+  isListSelected: boolean,
+  displayPresetOverride: PresetId | null = null
 ): PresetId {
-  if (preferredPresetId === 'list-framework' && !isListSelected) {
+  const candidate = displayPresetOverride ?? preferredPresetId;
+  if (candidate === 'list-framework' && !isListSelected) {
     return 'editorial-paper';
   }
-  return preferredPresetId;
+  return candidate;
 }
 
 function getSafeStorage(explicit?: Storage): Storage | null {
