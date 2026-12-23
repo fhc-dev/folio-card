@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { pickDefaultBlock, scoreBlockForDefault } from '../lib/blockScoring';
-import { extractBlocksFromHtml, isBlockedHost, validatePublicUrl } from '../lib/importer';
+import {
+  classifyJunkBlock,
+  extractBlocksFromHtml,
+  isBlockedHost,
+  stripHtml,
+  validatePublicUrl,
+} from '../lib/importer';
+import { parsePastedWriting } from '../lib/textParser';
+import { getAutoFitBounds } from '../lib/typography';
 import type { EssayBlock } from '../types/folio';
 
 describe('importer URL & SSRF validation', () => {
@@ -44,7 +52,21 @@ describe('importer URL & SSRF validation', () => {
   });
 });
 
-describe('extractBlocksFromHtml', () => {
+describe('stripHtml footnotes (Fix 7)', () => {
+  it('removes Substack footnote anchors and sup markers while preserving link text', () => {
+    const html =
+      'or even heard of.<a class="footnote-anchor" data-component-name="FootnoteAnchorToDOM" id="footnote-anchor-3" href="#footnote-3" target="_self">3</a> It was called “<a href="https://example.com">The Iron Law</a>”<sup>2</sup>.';
+    expect(stripHtml(html)).toBe('or even heard of. It was called “The Iron Law”.');
+  });
+
+  it('strips footnote digits before trailing colons', () => {
+    const html =
+      'looks like this<a class="footnote-anchor" data-component-name="FootnoteAnchorToDOM" id="footnote-anchor-1" href="#footnote-1">1</a>:';
+    expect(stripHtml(html)).toBe('looks like this:');
+  });
+});
+
+describe('extractBlocksFromHtml, junk classification & code blocks (Fixes 5 & 8)', () => {
   it('extracts paragraphs, pull quotes without duplication, and lists verbatim', () => {
     const html = `
       <figure><img src="cover.jpg" /><figcaption>Photo by Someone</figcaption></figure>
@@ -85,9 +107,65 @@ describe('extractBlocksFromHtml', () => {
     expect(blocks.length).toBe(72);
     expect(blocks[2].text.length).toBeGreaterThan(900);
   });
+
+  it('pairs <pre><code> blocks with their preceding lead-in paragraph and preserves indentation', () => {
+    const html = `
+      <p>For the moment though, you can get a package to install my version for Pyodide by adding this to <code>pyproject.toml</code>:</p>
+      <pre><code><code>dependencies = [
+    "google-re2; sys_platform != 'emscripten'",
+    "re2-pyodide; sys_platform == 'emscripten'",
+]</code></code></pre>
+    `;
+    const blocks = extractBlocksFromHtml(html);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].type).toBe('code');
+    expect(blocks[0].leadIn).toContain('adding this to pyproject.toml:');
+    expect(blocks[0].code).toContain('\n    "google-re2');
+  });
+
+  it('flags sponsor, promo, centered italic caption, lead-in, furniture, and sign-off blocks as junk', () => {
+    expect(classifyJunkBlock('Sponsor message: Try our tool today.').junk).toBe(true);
+    expect(classifyJunkBlock('Just a quick thing before this week’s post. If you’ve preordered the book, thank you.').junk).toBe(true);
+    expect(
+      classifyJunkBlock('(This is a prototype paperback; the real thing will be in hardcover)', {
+        attrs: ' style="text-align: center;"',
+        innerHtml: '<em>(This is a prototype paperback; the real thing will be in hardcover)</em>',
+        afterMedia: true,
+      }).junk
+    ).toBe(true);
+    expect(classifyJunkBlock('Here was my setup when I had two rabbits:').junk).toBe(true);
+    expect(classifyJunkBlock('In this newsletter:').junk).toBe(true);
+    expect(classifyJunkBlock('Plus 7 links, 4 quotations, 9 releases, and 1 tool').junk).toBe(true);
+    expect(
+      classifyJunkBlock('Release: datasette 1.0a49', {
+        innerHtml: '<strong>Release:</strong> <a href="https://example.com">datasette 1.0a49</a>',
+      }).junk
+    ).toBe(true);
+    expect(
+      classifyJunkBlock('Experimental History is produced in the kidneys', {
+        attrs: ' class="cta-caption"',
+        nearEnd: true,
+      }).junk
+    ).toBe(true);
+    expect(classifyJunkBlock('Similar to cats, really. Quiet, clumsy, vegan cats.').junk).toBe(false);
+  });
 });
 
-describe('default block scoring', () => {
+describe('paste metadata defaults (Fix 4)', () => {
+  it('leaves missing paste Title, Author, and Publication empty instead of placeholders', () => {
+    const paste = parsePastedWriting({
+      rawText: 'First thought.\n\n> A thread is a way of hiding one good sentence behind nine average ones.',
+    });
+    expect(paste.title).toBe('');
+    expect(paste.author).toBe('');
+    expect(paste.publication).toBe('');
+    expect(pickDefaultBlock(paste.blocks)?.text).toBe(
+      'A thread is a way of hiding one good sentence behind nine average ones.'
+    );
+  });
+});
+
+describe('default block scoring (Fix 6)', () => {
   it('skips Noahpinion-style epigraph attribution and photo caption in favor of a real paragraph', () => {
     const blocks: EssayBlock[] = [
       { id: 'b0', type: 'paragraph', text: '“That was me! I lived!” — Darian Frey' },
@@ -107,6 +185,44 @@ describe('default block scoring', () => {
     expect(pickDefaultBlock(blocks)?.id).toBe('b1');
   });
 
+  it('rewards short self-contained rabbits line over meta intro and skips junk/fragment/prompt quotes', () => {
+    const intro: EssayBlock = {
+      id: 'intro',
+      type: 'paragraph',
+      text: 'In the meantime, though, I want to help other people know the joy of taking care of rabbits! So I thought I’d re-post my guide, with some updates.',
+    };
+    const cats: EssayBlock = {
+      id: 'cats',
+      type: 'paragraph',
+      text: 'Similar to cats, really. Quiet, clumsy, vegan cats.',
+    };
+    const fragQuote: EssayBlock = {
+      id: 'frag',
+      type: 'quote',
+      text: '…cutting open a victim’s back, severing the ribs from the spine, and pulling the lungs out.',
+    };
+    const promptQuote: EssayBlock = {
+      id: 'prompt',
+      type: 'quote',
+      isCodeQuote: true,
+      text: 'Research detailed diagram maps of the layout of SFO airport, and then build me an animation.',
+    };
+    const junk: EssayBlock = {
+      id: 'junk',
+      type: 'paragraph',
+      junk: true,
+      text: 'Sponsor message: buy something great today.',
+    };
+    const solid: EssayBlock = {
+      id: 'solid',
+      type: 'paragraph',
+      text: 'Before anybody enacts a major social policy or launches any philanthropic programs, they should sacrifice a goat.',
+    };
+
+    expect(pickDefaultBlock([junk, intro, cats])?.id).toBe('cats');
+    expect(pickDefaultBlock([fragQuote, promptQuote, solid])?.id).toBe('solid');
+  });
+
   it('prefers a strong pull quote over a regular paragraph', () => {
     const blocks: EssayBlock[] = [
       {
@@ -123,23 +239,10 @@ describe('default block scoring', () => {
     expect(pickDefaultBlock(blocks)?.id).toBe('q1');
   });
 
-  it('penalizes blocks under 60 chars, trailing colons, and standalone attribution lines', () => {
-    const shortFrag: EssayBlock = { id: 's', type: 'paragraph', text: 'I start with the second first.' };
-    const colonLead: EssayBlock = {
-      id: 'c',
-      type: 'paragraph',
-      text: 'As I reflect on the lessons of the last twenty years, several patterns stand out clearly:',
-    };
-    const attrib: EssayBlock = { id: 'a', type: 'paragraph', text: '— Hannah Lindqvist' };
-    const solid: EssayBlock = {
-      id: 'ok',
-      type: 'paragraph',
-      text: 'Taste is rarely the act of inventing a new ornament. It is the quieter discipline of choosing one serif with real bones and giving it room to breathe.',
-    };
-
-    expect(scoreBlockForDefault(shortFrag)).toBeLessThan(scoreBlockForDefault(solid));
-    expect(scoreBlockForDefault(colonLead)).toBeLessThan(scoreBlockForDefault(solid));
-    expect(scoreBlockForDefault(attrib)).toBeLessThan(scoreBlockForDefault(solid));
-    expect(pickDefaultBlock([shortFrag, colonLead, attrib, solid])?.id).toBe('ok');
+  it('preserves or raises 16:9 auto-fit ceilings compared to 819f2be', () => {
+    expect(getAutoFitBounds('16:9', 'book', false).max).toBeGreaterThanOrEqual(108);
+    expect(getAutoFitBounds('16:9', 'list', false).max).toBeGreaterThanOrEqual(96);
+    expect(getAutoFitBounds('16:9', 'dark', false).max).toBeGreaterThanOrEqual(118);
+    expect(getAutoFitBounds('16:9', 'paper', false).max).toBeGreaterThanOrEqual(124);
   });
 });

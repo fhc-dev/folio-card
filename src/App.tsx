@@ -86,18 +86,32 @@ export function App() {
     [activePresetId]
   );
 
+  const cleanBlocks = useMemo(() => {
+    const filtered = essay.blocks.filter((b) => !b.junk);
+    return filtered.length > 0 ? filtered : essay.blocks;
+  }, [essay.blocks]);
+
   const selectedBlocks = useMemo(() => {
     const resolved = selectedBlockIds
       .map((id) => essay.blocks.find((b) => b.id === id))
       .filter((b): b is EssayBlock => Boolean(b));
-    return resolved.length > 0 ? resolved : [essay.blocks[0]];
-  }, [essay.blocks, selectedBlockIds]);
+    return resolved.length > 0 ? resolved : [cleanBlocks[0]];
+  }, [cleanBlocks, essay.blocks, selectedBlockIds]);
 
   const activeBlock: EssayBlock = selectedBlocks[0];
+  const isListSelected = selectedBlocks.length === 1 && activeBlock.type === 'list';
   const activeBlockIndex = useMemo(() => {
-    const idx = essay.blocks.findIndex((b) => b.id === activeBlock.id);
+    const idx = cleanBlocks.findIndex((b) => b.id === activeBlock.id);
     return idx >= 0 ? idx : 0;
-  }, [essay.blocks, activeBlock.id]);
+  }, [cleanBlocks, activeBlock.id]);
+
+  // Automatically fall back to Editorial Paper if a non-list block is active while List/Framework is selected
+  useEffect(() => {
+    if (activePresetId === 'list-framework' && !isListSelected) {
+      setActivePresetId('editorial-paper');
+      setExportError(null);
+    }
+  }, [activePresetId, isListSelected]);
 
   const previewScale = useMemo(() => {
     const spec = RATIO_SPECS[ratio];
@@ -116,14 +130,32 @@ export function App() {
     return Object.keys(highlights).filter((k) => prefixes.some((p) => k.startsWith(p))).length;
   }, [selectedBlocks, highlights]);
 
-  const handleSelectPreset = useCallback((id: PresetId) => {
-    setActivePresetId(id);
-    setExportError(null);
-    const preset = PRESETS.find((p) => p.id === id);
-    if (preset) {
-      setActiveHighlightColor(preset.defaultHighlightColor);
-    }
-  }, []);
+  const handleSelectPreset = useCallback(
+    (id: PresetId) => {
+      if (id === 'list-framework' && !isListSelected) {
+        return;
+      }
+      setActivePresetId(id);
+      setExportError(null);
+      const preset = PRESETS.find((p) => p.id === id);
+      if (preset) {
+        setActiveHighlightColor(preset.defaultHighlightColor);
+      }
+    },
+    [isListSelected]
+  );
+
+  const handleUpdatePasteMeta = useCallback(
+    (patch: { title?: string; author?: string; publication?: string }) => {
+      setEssay((prev) => ({
+        ...prev,
+        ...(patch.title !== undefined ? { title: patch.title } : {}),
+        ...(patch.author !== undefined ? { author: patch.author } : {}),
+        ...(patch.publication !== undefined ? { publication: patch.publication } : {}),
+      }));
+    },
+    []
+  );
 
   const handleSelectSingleBlock = useCallback((block: EssayBlock) => {
     setSelectedBlockIds([block.id]);
@@ -131,7 +163,7 @@ export function App() {
 
   const handleToggleJoinBlock = useCallback(
     (block: EssayBlock) => {
-      if (block.type === 'list') return;
+      if (block.type === 'list' || block.type === 'code') return;
       setSelectedBlockIds((prev) => {
         if (prev.includes(block.id)) {
           if (prev.length <= 1) return prev;
@@ -152,8 +184,8 @@ export function App() {
   );
 
   const handleClearJoin = useCallback(() => {
-    setSelectedBlockIds((prev) => (prev.length > 0 ? [prev[0]] : [essay.blocks[0].id]));
-  }, [essay.blocks]);
+    setSelectedBlockIds((prev) => (prev.length > 0 ? [prev[0]] : [cleanBlocks[0].id]));
+  }, [cleanBlocks]);
 
   const handleToggleWord = useCallback(
     (wordKey: string) => {
@@ -213,6 +245,9 @@ export function App() {
       if (imported.accentColor) {
         setUseSourceAccent(true);
       }
+      if (best.type !== 'list' && activePresetId === 'list-framework') {
+        setActivePresetId('editorial-paper');
+      }
       setTopMode('import');
     } catch (err) {
       setImportError(
@@ -223,7 +258,7 @@ export function App() {
     } finally {
       setIsImporting(false);
     }
-  }, []);
+  }, [activePresetId]);
 
   const handleParsedPaste = useCallback((parsed: ImportedEssay) => {
     setEssay(parsed);
@@ -236,16 +271,18 @@ export function App() {
     setTopMode('import');
     if (best.type === 'list') {
       setActivePresetId('list-framework');
+    } else if (activePresetId === 'list-framework') {
+      setActivePresetId('editorial-paper');
     }
-  }, []);
+  }, [activePresetId]);
 
   const handleStepBlock = useCallback(
     (delta: number) => {
-      if (essay.blocks.length <= 1) return;
-      const nextIdx = (activeBlockIndex + delta + essay.blocks.length) % essay.blocks.length;
-      setSelectedBlockIds([essay.blocks[nextIdx].id]);
+      if (cleanBlocks.length <= 1) return;
+      const nextIdx = (activeBlockIndex + delta + cleanBlocks.length) % cleanBlocks.length;
+      setSelectedBlockIds([cleanBlocks[nextIdx].id]);
     },
-    [activeBlockIndex, essay.blocks]
+    [activeBlockIndex, cleanBlocks]
   );
 
   const exportActive = isExporting || isCopying;
@@ -380,7 +417,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => handleStepBlock(-1)}
-                disabled={essay.blocks.length <= 1}
+                disabled={cleanBlocks.length <= 1}
                 aria-label="Previous block"
                 className="p-1 rounded-full hover:bg-[#ebe5da] disabled:opacity-35 cursor-pointer transition-colors"
               >
@@ -392,12 +429,12 @@ export function App() {
               >
                 {selectedBlocks.length > 1
                   ? `${selectedBlocks.length} joined`
-                  : `${activeBlockIndex + 1}/${essay.blocks.length}`}
+                  : `${activeBlockIndex + 1}/${cleanBlocks.length}`}
               </span>
               <button
                 type="button"
                 onClick={() => handleStepBlock(1)}
-                disabled={essay.blocks.length <= 1}
+                disabled={cleanBlocks.length <= 1}
                 aria-label="Next block"
                 className="p-1 rounded-full hover:bg-[#ebe5da] disabled:opacity-35 cursor-pointer transition-colors"
               >
@@ -453,6 +490,12 @@ export function App() {
           isCopying={isCopying}
           copySuccess={copySuccess}
           onCopyImage={handleCopyImage}
+          isListSelected={isListSelected}
+          isPasteMode={essay.sourceType === 'paste'}
+          pasteTitle={essay.title}
+          pasteAuthor={essay.author}
+          pastePublication={essay.publication ?? ''}
+          onUpdatePasteMeta={handleUpdatePasteMeta}
           lastExportLabel={lastExportLabel}
         />
       </main>

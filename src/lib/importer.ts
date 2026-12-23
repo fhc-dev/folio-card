@@ -181,9 +181,17 @@ export function decodeHtmlEntities(input: string): string {
     });
 }
 
+/** Removes Substack footnote anchor digits and <sup> footnote markers while keeping regular link text. */
+function stripFootnoteMarkers(html: string): string {
+  return html
+    .replace(/<a[^>]*class=["'][^"']*\bfootnote-(?:anchor|number)\b[^"']*["'][^>]*>[\s\S]*?<\/a>/gi, '')
+    .replace(/<a[^>]*data-component-name=["']FootnoteAnchorToDOM["'][^>]*>[\s\S]*?<\/a>/gi, '')
+    .replace(/<sup[^>]*>\s*(?:<a[^>]*>)?\s*(?:\[?\d+\]?|[*†‡§]+)\s*(?:<\/a>)?\s*<\/sup>/gi, '');
+}
+
 export function stripHtml(input: string): string {
   return decodeHtmlEntities(
-    input
+    stripFootnoteMarkers(input)
       .replace(/<script[\s\S]*?<\/script>/gi, ' ')
       .replace(/<style[\s\S]*?<\/style>/gi, ' ')
       .replace(/<br\s*\/?>/gi, ' ')
@@ -192,6 +200,16 @@ export function stripHtml(input: string): string {
   )
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function extractCodeText(innerHtml: string): string {
+  return decodeHtmlEntities(
+    innerHtml
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<[^>]+>/g, '')
+  )
+    .replace(/\r\n/g, '\n')
+    .replace(/^\n+|\n+$/g, '');
 }
 
 function rgbToHex(rgb: number[]): string | undefined {
@@ -252,6 +270,96 @@ function isBoilerplate(text: string, minLength = 18): boolean {
   return patterns.some((re) => re.test(lower));
 }
 
+export interface JunkClassification {
+  junk: boolean;
+  reason?: string;
+}
+
+/**
+ * Flags sponsor messages, preorder/promo notes, captions, dangling lead-ins ending in ':',
+ * newsletter furniture headings, and short sign-off lines without rewriting the author's words.
+ */
+export function classifyJunkBlock(
+  text: string,
+  meta: {
+    attrs?: string;
+    innerHtml?: string;
+    afterMedia?: boolean;
+    nearEnd?: boolean;
+  } = {}
+): JunkClassification {
+  const trimmed = text.trim();
+  const attrs = meta.attrs ?? '';
+  const inner = (meta.innerHtml ?? '').trim();
+
+  // Sponsor prefixes
+  if (
+    /^(?:sponsor(?:ed)?\s*(?:message|post|content|by)?|paid\s+partnership|presented\s+by|brought\s+to\s+you\s+by|a\s+note\s+from\s+our\s+sponsor)\s*[:—–-]/i.test(
+      trimmed
+    )
+  ) {
+    return { junk: true, reason: 'Sponsor' };
+  }
+
+  // Preorder / promo / giveaway / posting-challenge meta notes
+  if (
+    /^just\s+a\s+quick\s+thing\s+before\b/i.test(trimmed) ||
+    /\b(?:if\s+you(?:'|’)ve\s+preordered|pre-?order(?:ed|ing)?\s+(?:my|the)\s+book|where\s+you\s+pre-?order\s+from|little\s+something\s+for\s+you\b[\s\S]{0,120}pre-?order|giveaway\b)/i.test(
+      trimmed
+    ) ||
+    /\b(?:write\s+a\s+post\s+a\s+day\s+until|expect\s+a\s+commensurate\s+decrease\s+in\s+length)/i.test(
+      trimmed
+    )
+  ) {
+    return { junk: true, reason: 'Promo' };
+  }
+
+  // Newsletter furniture headings & roundup summaries
+  if (
+    /^in\s+this\s+(?:newsletter|issue|edition|post)\s*:?$/i.test(trimmed) ||
+    /^plus\s+\d+\s+(?:links?|quotations?|quotes?|releases?|tools?|notes?|essays?)\b/i.test(trimmed) ||
+    (/^(?:release|link|tool|quotation|quote)\s*:?\s+(?:\d{4}-\d{2}-\d{2}\b|\S+)/i.test(trimmed) &&
+      trimmed.length <= 160 &&
+      /^<strong>\s*(?:release|link|tool|quotation|quote)\b/i.test(inner))
+  ) {
+    return { junk: true, reason: 'Newsletter furniture' };
+  }
+
+  // Substack cta-caption or short sign-off near the end
+  if (/class=["'][^"']*\bcta-caption\b/i.test(attrs)) {
+    return { junk: true, reason: 'Sign-off' };
+  }
+  if (
+    meta.nearEnd &&
+    trimmed.length <= 90 &&
+    /\b(?:is\s+produced\s+in|thanks\s+for\s+reading|see\s+you\s+next\s+week|until\s+next\s+time)\b/i.test(
+      trimmed
+    )
+  ) {
+    return { junk: true, reason: 'Sign-off' };
+  }
+
+  // Centered italic or parenthetical caption paragraphs (especially after figures/videos/embeds)
+  const isCentered = /text-align\s*:\s*center/i.test(attrs);
+  const isMostlyItalic = /^(?:<(?:em|i)[^>]*>[\s\S]*<\/(?:em|i)>)$/i.test(inner);
+  const isParenthetical = /^\([\s\S]+\)$/.test(trimmed);
+
+  if (
+    (isCentered && isMostlyItalic && trimmed.length <= 220) ||
+    (isParenthetical && trimmed.length <= 180 && (isMostlyItalic || meta.afterMedia)) ||
+    (meta.afterMedia && isMostlyItalic && trimmed.length <= 160)
+  ) {
+    return { junk: true, reason: 'Caption' };
+  }
+
+  // Dangling lead-in ending in ':'
+  if (trimmed.endsWith(':') && trimmed.length <= 240) {
+    return { junk: true, reason: 'Lead-in' };
+  }
+
+  return { junk: false };
+}
+
 export function extractBlocksFromHtml(html: string): EssayBlock[] {
   if (!html) return [];
 
@@ -261,21 +369,54 @@ export function extractBlocksFromHtml(html: string): EssayBlock[] {
     .replace(/<style[\s\S]*?<\/style>/gi, '')
     .replace(/<noscript[\s\S]*?<\/noscript>/gi, '')
     .replace(/<svg[\s\S]*?<\/svg>/gi, '')
-    .replace(/<figure[\s\S]*?<\/figure>/gi, '');
+    .replace(/<figure[\s\S]*?<\/figure>/gi, '<div data-media-marker="1"></div>');
 
   const blocks: EssayBlock[] = [];
   const seen = new Set<string>();
   let pCount = 0;
   let qCount = 0;
   let lCount = 0;
+  let cCount = 0;
 
-  // Ordered single-pass extraction for blockquotes, lists, and paragraphs
-  const blockRegex = /<(blockquote|ol|ul|p)(\s[^>]*)?>([\s\S]*?)<\/\1>/gi;
+  // Ordered single-pass extraction for blockquotes, code blocks (<pre>), lists, and paragraphs
+  const blockRegex = /<(blockquote|pre|ol|ul|p)(\s[^>]*)?>([\s\S]*?)<\/\1>/gi;
   let match: RegExpExecArray | null;
 
   while ((match = blockRegex.exec(cleaned)) !== null) {
     const tag = match[1].toLowerCase();
+    const attrs = match[2] ?? '';
     const inner = match[3];
+    const preceding = cleaned.slice(Math.max(0, match.index - 320), match.index);
+    const afterMedia =
+      /(?:data-media-marker|video-placeholder|captioned-image-container|<iframe|data-component-name=["'][^"']*(?:Video|Image|Embed))/i.test(
+        preceding
+      );
+    const nearEnd = match.index > cleaned.length * 0.85;
+
+    if (tag === 'pre') {
+      const code = extractCodeText(inner);
+      if (!code.trim()) continue;
+      // Pair with immediately preceding lead-in paragraph ending in ':' if present
+      let leadIn: string | undefined;
+      const prev = blocks[blocks.length - 1];
+      if (prev && prev.type === 'paragraph' && prev.text.trim().endsWith(':')) {
+        leadIn = prev.text;
+        blocks.pop();
+      }
+      const key = `code:${code.slice(0, 140)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      cCount += 1;
+      blocks.push({
+        id: `b-c-${cCount}`,
+        type: 'code',
+        label: cCount === 1 ? 'Code' : `Code ${cCount}`,
+        text: leadIn ? `${leadIn}\n${code}` : code,
+        leadIn,
+        code,
+      });
+      continue;
+    }
 
     if (tag === 'ol' || tag === 'ul') {
       const items: string[] = [];
@@ -315,19 +456,29 @@ export function extractBlocksFromHtml(html: string): EssayBlock[] {
 
     if (tag === 'blockquote') {
       qCount += 1;
+      const isCodeQuote = /<code[\s>]/i.test(inner);
       blocks.push({
         id: `b-q-${qCount}`,
         type: 'quote',
         label: qCount === 1 ? 'Pull Quote' : `Pull Quote ${qCount}`,
         text,
+        isCodeQuote: isCodeQuote || undefined,
       });
     } else if (tag === 'p' && text.length >= 18 && text.length <= 2400) {
+      const junkInfo = classifyJunkBlock(text, {
+        attrs,
+        innerHtml: inner,
+        afterMedia,
+        nearEnd,
+      });
       pCount += 1;
       blocks.push({
         id: `b-p-${pCount}`,
         type: 'paragraph',
-        label: `Paragraph ${pCount}`,
+        label: junkInfo.junk ? junkInfo.reason ?? 'Filtered' : `Paragraph ${pCount}`,
         text,
+        junk: junkInfo.junk || undefined,
+        junkReason: junkInfo.reason,
       });
     }
   }

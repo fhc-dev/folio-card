@@ -4,7 +4,7 @@
     "name": "Ochre Ink",
     "hex": "#E9C44A",
     "lightOpacity": 0.44,
-    "darkOpacity": 0.34,
+    "darkOpacity": 0.50,
     "swatchBorder": "#C9A12B"
   },
   {
@@ -12,7 +12,7 @@
     "name": "Terracotta",
     "hex": "#E28B73",
     "lightOpacity": 0.38,
-    "darkOpacity": 0.34,
+    "darkOpacity": 0.54,
     "swatchBorder": "#C06750"
   },
   {
@@ -20,7 +20,7 @@
     "name": "Sage Mist",
     "hex": "#8FB59B",
     "lightOpacity": 0.42,
-    "darkOpacity": 0.32,
+    "darkOpacity": 0.50,
     "swatchBorder": "#668E73"
   },
   {
@@ -28,7 +28,7 @@
     "name": "Slate Sky",
     "hex": "#85A9C4",
     "lightOpacity": 0.38,
-    "darkOpacity": 0.34,
+    "darkOpacity": 0.54,
     "swatchBorder": "#5D83A0"
   }
 ]

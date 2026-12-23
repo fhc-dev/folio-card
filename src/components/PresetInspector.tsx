@@ -50,6 +50,12 @@ interface PresetInspectorProps {
   isCopying: boolean;
   copySuccess: boolean;
   onCopyImage: () => void;
+  isListSelected: boolean;
+  isPasteMode: boolean;
+  pasteTitle: string;
+  pasteAuthor: string;
+  pastePublication: string;
+  onUpdatePasteMeta: (patch: { title?: string; author?: string; publication?: string }) => void;
   lastExportLabel?: string | null;
 }
 
@@ -82,6 +88,12 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
   isCopying,
   copySuccess,
   onCopyImage,
+  isListSelected,
+  isPasteMode,
+  pasteTitle,
+  pasteAuthor,
+  pastePublication,
+  onUpdatePasteMeta,
   lastExportLabel,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -155,16 +167,23 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
           <div className="space-y-1">
             {presets.map((preset) => {
               const active = preset.id === activePresetId;
+              const disabled = preset.id === 'list-framework' && !isListSelected;
               return (
                 <button
                   key={preset.id}
                   id={`preset-btn-${preset.id}`}
                   type="button"
-                  onClick={() => onSelectPreset(preset.id)}
-                  className={`w-full flex items-center gap-2.5 p-2 rounded-md border text-left transition-all cursor-pointer ${
-                    active
-                      ? 'bg-white border-[#1b1a18]/35 shadow-[0_1px_3px_rgba(27,26,24,0.08)]'
-                      : 'bg-transparent border-transparent hover:bg-[#f0ece4]'
+                  disabled={disabled}
+                  title={disabled ? 'Select a list block to use List / Framework' : undefined}
+                  onClick={() => {
+                    if (!disabled) onSelectPreset(preset.id);
+                  }}
+                  className={`w-full flex items-center gap-2.5 p-2 rounded-md border text-left transition-all ${
+                    disabled
+                      ? 'bg-transparent border-transparent opacity-45 cursor-not-allowed'
+                      : active
+                        ? 'bg-white border-[#1b1a18]/35 shadow-[0_1px_3px_rgba(27,26,24,0.08)] cursor-pointer'
+                        : 'bg-transparent border-transparent hover:bg-[#f0ece4] cursor-pointer'
                   }`}
                 >
                   <div
@@ -208,15 +227,17 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
                       {active && <Check className="w-3.5 h-3.5 text-[#a34a32] shrink-0" />}
                     </div>
                     <p className="text-[11px] text-[#7a7367] line-clamp-1 mt-0.5">
-                      {preset.shortName === 'Photo'
-                        ? 'Cover image + extracted palette'
-                        : preset.shortName === 'List'
-                          ? 'Numbered & bulleted framework'
-                          : preset.shortName === 'Dark'
-                            ? 'Charcoal #121214 · Switzer 500'
-                            : preset.shortName === 'Excerpt'
-                              ? 'Literary page & marker highlight'
-                              : 'Cream grain & Gambarino serif'}
+                      {disabled
+                        ? 'Select a list block'
+                        : preset.shortName === 'Photo'
+                          ? 'Cover image + extracted palette'
+                          : preset.shortName === 'List'
+                            ? 'Numbered & bulleted framework'
+                            : preset.shortName === 'Dark'
+                              ? 'Charcoal #121214 · Switzer 500'
+                              : preset.shortName === 'Excerpt'
+                                ? 'Literary page & marker highlight'
+                                : 'Cream grain & Gambarino serif'}
                     </p>
                   </div>
                 </button>
@@ -224,6 +245,41 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
             })}
           </div>
         </section>
+
+        {/* Editable metadata for pasted text */}
+        {isPasteMode && (
+          <section className="pt-1 border-t border-[#e5dfd5] space-y-2">
+            <h3 className="text-[11px] font-semibold uppercase tracking-[0.09em] text-[#7a7367] mt-3.5">
+              Attribution (Optional)
+            </h3>
+            <div className="space-y-1.5">
+              <input
+                id="inspector-paste-title"
+                type="text"
+                value={pasteTitle}
+                onChange={(e) => onUpdatePasteMeta({ title: e.target.value })}
+                placeholder="Title (hidden when blank)"
+                className="w-full h-8 px-2.5 rounded-md bg-white border border-[#d6cfc3] text-[12px] text-[#1b1a18] placeholder:text-[#9c9487] focus:border-[#1b1a18]/50 outline-none"
+              />
+              <input
+                id="inspector-paste-author"
+                type="text"
+                value={pasteAuthor}
+                onChange={(e) => onUpdatePasteMeta({ author: e.target.value })}
+                placeholder="Author (hidden when blank)"
+                className="w-full h-8 px-2.5 rounded-md bg-white border border-[#d6cfc3] text-[12px] text-[#1b1a18] placeholder:text-[#9c9487] focus:border-[#1b1a18]/50 outline-none"
+              />
+              <input
+                id="inspector-paste-publication"
+                type="text"
+                value={pastePublication}
+                onChange={(e) => onUpdatePasteMeta({ publication: e.target.value })}
+                placeholder="Publication (hidden when blank)"
+                className="w-full h-8 px-2.5 rounded-md bg-white border border-[#d6cfc3] text-[12px] text-[#1b1a18] placeholder:text-[#9c9487] focus:border-[#1b1a18]/50 outline-none"
+              />
+            </div>
+          </section>
+        )}
 
         {/* Photo Upload */}
         {activePresetId === 'photo-palette' && (

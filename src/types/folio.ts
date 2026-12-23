@@ -7,19 +7,29 @@ export type PresetId =
   | 'photo-palette'
   | 'list-framework';
 
-export type BlockType = 'quote' | 'paragraph' | 'list';
+export type BlockType = 'quote' | 'paragraph' | 'list' | 'code';
 
 export type HighlightColorId = 'ochre' | 'terracotta' | 'sage' | 'slate';
 
 export interface EssayBlock {
   id: string;
   type: BlockType;
-  /** Verbatim text content (for paragraphs/quotes, or joined list summary). */
+  /** Verbatim text content (for paragraphs/quotes, joined list summary, or code snippet). */
   text: string;
   /** Structured list items verbatim from the source (for list blocks). */
   items?: string[];
   /** Whether the source list was ordered (<ol> or numbered markdown). */
   ordered?: boolean;
+  /** Verbatim code body with preserved indentation and line breaks (for code blocks). */
+  code?: string;
+  /** Optional verbatim lead-in paragraph paired with a following code block. */
+  leadIn?: string;
+  /** True when the block is flagged as sponsor/promo/caption/furniture/lead-in junk. */
+  junk?: boolean;
+  /** Short human-readable reason why a block was flagged as junk. */
+  junkReason?: string;
+  /** True when a blockquote wraps a literal <code> prompt block. */
+  isCodeQuote?: boolean;
   /** Optional short label like "Pull Quote", "Paragraph 3", "List · 4 items". */
   label?: string;
 }

@@ -3,6 +3,9 @@ import {
   AlertCircle,
   AlignLeft,
   Check,
+  ChevronDown,
+  ChevronRight,
+  Code2,
   ExternalLink,
   ListOrdered,
   Plus,
@@ -19,7 +22,7 @@ interface BlockPickerProps {
   importError?: string | null;
 }
 
-type FilterTab = 'all' | BlockType;
+type FilterTab = 'all' | 'quote' | 'list' | 'paragraph' | 'code';
 
 export const BlockPicker: React.FC<BlockPickerProps> = ({
   essay,
@@ -30,23 +33,33 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
   importError,
 }) => {
   const [filter, setFilter] = useState<FilterTab>('all');
+  const [showFiltered, setShowFiltered] = useState(false);
+
+  const cleanBlocks = useMemo(
+    () => essay.blocks.filter((b) => !b.junk),
+    [essay.blocks]
+  );
+  const junkBlocks = useMemo(
+    () => essay.blocks.filter((b) => Boolean(b.junk)),
+    [essay.blocks]
+  );
 
   const counts = useMemo(() => {
-    const c = { all: essay.blocks.length, quote: 0, list: 0, paragraph: 0 };
-    for (const b of essay.blocks) c[b.type] += 1;
+    const c = { all: cleanBlocks.length, quote: 0, list: 0, paragraph: 0, code: 0 };
+    for (const b of cleanBlocks) c[b.type] += 1;
     return c;
-  }, [essay.blocks]);
+  }, [cleanBlocks]);
 
   const filteredBlocks = useMemo(() => {
-    if (filter === 'all') return essay.blocks;
-    return essay.blocks.filter((b) => b.type === filter);
-  }, [essay.blocks, filter]);
+    if (filter === 'all') return cleanBlocks;
+    return cleanBlocks.filter((b) => b.type === filter);
+  }, [cleanBlocks, filter]);
 
   // Determine which paragraph/quote blocks are immediately adjacent to current joined range
   const joinEligibility = useMemo(() => {
     const selectedSet = new Set(selectedBlockIds);
     const indices = selectedBlockIds
-      .map((id) => essay.blocks.findIndex((b) => b.id === id))
+      .map((id) => cleanBlocks.findIndex((b) => b.id === id))
       .filter((i) => i >= 0)
       .sort((a, b) => a - b);
 
@@ -55,12 +68,12 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
     const canAddMore = selectedBlockIds.length < 3;
 
     const map = new Map<string, { joined: boolean; canToggle: boolean; reason: string }>();
-    essay.blocks.forEach((b, idx) => {
-      if (b.type === 'list') {
+    cleanBlocks.forEach((b, idx) => {
+      if (b.type === 'list' || b.type === 'code') {
         map.set(b.id, {
-          joined: false,
+          joined: selectedSet.has(b.id),
           canToggle: false,
-          reason: 'Lists cannot be joined with paragraphs',
+          reason: 'Lists and code blocks cannot be joined with paragraphs',
         });
         return;
       }
@@ -79,10 +92,10 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
         return;
       }
       const isAdjacent = minIdx >= 0 && (idx === minIdx - 1 || idx === maxIdx + 1);
-      const selectedHasList = essay.blocks.some(
-        (item) => selectedSet.has(item.id) && item.type === 'list'
+      const selectedHasNonText = cleanBlocks.some(
+        (item) => selectedSet.has(item.id) && (item.type === 'list' || item.type === 'code')
       );
-      const canToggle = canAddMore && isAdjacent && !selectedHasList;
+      const canToggle = canAddMore && isAdjacent && !selectedHasNonText;
       map.set(b.id, {
         joined: false,
         canToggle,
@@ -94,7 +107,7 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
       });
     });
     return map;
-  }, [essay.blocks, selectedBlockIds]);
+  }, [cleanBlocks, selectedBlockIds]);
 
   const sourceHost = useMemo(() => {
     try {
@@ -111,8 +124,121 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
   const iconForType = (type: BlockType) => {
     if (type === 'quote') return <Quote className="w-3 h-3" />;
     if (type === 'list') return <ListOrdered className="w-3 h-3" />;
+    if (type === 'code') return <Code2 className="w-3 h-3" />;
     return <AlignLeft className="w-3 h-3" />;
   };
+
+  const renderBlockCard = (block: EssayBlock, isJunkCard = false) => {
+    const state = joinEligibility.get(block.id);
+    const isSelected = selectedBlockIds.includes(block.id);
+    const showJoinBtn = !isJunkCard && block.type !== 'list' && block.type !== 'code';
+
+    return (
+      <div
+        key={block.id}
+        className={`group relative rounded-md transition-all border ${
+          isSelected
+            ? 'bg-[#ffffff] border-[#1b1a18]/30 shadow-[0_1px_3px_rgba(27,26,24,0.08)]'
+            : isJunkCard
+              ? 'bg-transparent border-transparent opacity-75 hover:opacity-100 hover:bg-[#f0ece4]'
+              : 'bg-transparent border-transparent hover:bg-[#f0ece4]'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => onSelectBlock(block)}
+          className={`w-full text-left p-3 ${showJoinBtn ? 'pr-9' : 'pr-3'} cursor-pointer block`}
+        >
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <span
+              className={`inline-flex items-center gap-1 text-[10.5px] uppercase tracking-[0.08em] font-medium ${
+                isSelected ? 'text-[#a34a32]' : 'text-[#8a8377]'
+              }`}
+            >
+              {iconForType(block.type)}
+              <span>{block.label || block.type}</span>
+            </span>
+          </div>
+
+          {block.type === 'list' && block.items ? (
+            <ul className="space-y-1 text-[12.5px] leading-[1.4] text-[#2b2925]">
+              {block.items.slice(0, 3).map((item, i) => (
+                <li key={i} className="line-clamp-1">
+                  <span className="text-[#8a8377] mr-1.5 tabular-nums">
+                    {block.ordered ? `${i + 1}.` : '—'}
+                  </span>
+                  {item}
+                </li>
+              ))}
+              {block.items.length > 3 && (
+                <li className="text-[11px] text-[#8a8377]">
+                  +{block.items.length - 3} more items
+                </li>
+              )}
+            </ul>
+          ) : block.type === 'code' ? (
+            <div className="space-y-1">
+              {block.leadIn && (
+                <p className="text-[12px] text-[#454038] line-clamp-1">{block.leadIn}</p>
+              )}
+              <pre
+                className="text-[11px] leading-[1.35] text-[#1b1a18] bg-[#efebe3] border border-[#ded7c9] rounded px-2 py-1 overflow-hidden line-clamp-2 whitespace-pre-wrap"
+                style={{ fontFamily: "'JetBrains Mono', monospace" }}
+              >
+                {block.code ?? block.text}
+              </pre>
+            </div>
+          ) : (
+            <p
+              className={`text-[13px] leading-[1.45] line-clamp-3 ${
+                block.type === 'quote' ? 'text-[#1b1a18] italic' : 'text-[#33302b]'
+              }`}
+              style={
+                block.type === 'quote'
+                  ? { fontFamily: "'Boska', Georgia, serif", fontSize: '14px' }
+                  : undefined
+              }
+            >
+              {block.text}
+            </p>
+          )}
+        </button>
+
+        {showJoinBtn && state && (
+          <button
+            type="button"
+            id={`join-btn-${block.id}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (state.canToggle) onToggleJoinBlock(block);
+            }}
+            disabled={!state.canToggle}
+            title={state.reason}
+            aria-label={state.reason}
+            className={`absolute top-2.5 right-2 w-6 h-6 rounded flex items-center justify-center border transition-colors ${
+              state.joined && selectedBlockIds.length > 1
+                ? 'bg-[#a34a32] border-[#a34a32] text-white cursor-pointer hover:bg-[#8d3f2a]'
+                : state.joined
+                  ? 'bg-[#1b1a18] border-[#1b1a18] text-white opacity-90 cursor-default'
+                  : state.canToggle
+                    ? 'bg-white border-[#d2c9b8] text-[#4a453d] hover:border-[#a34a32] hover:text-[#a34a32] cursor-pointer'
+                    : 'bg-transparent border-transparent text-[#b8b0a3] opacity-40 cursor-not-allowed'
+            }`}
+          >
+            {state.joined ? <Check className="w-3 h-3" /> : <Plus className="w-3.5 h-3.5" />}
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  const tabs: Array<{ id: FilterTab; label: string }> = [
+    { id: 'all', label: 'All' },
+    { id: 'quote', label: 'Quotes' },
+    { id: 'list', label: 'Lists' },
+    { id: 'paragraph', label: 'Body' },
+    ...(counts.code > 0 ? [{ id: 'code' as FilterTab, label: 'Code' }] : []),
+  ];
 
   return (
     <aside className="order-3 lg:order-1 w-full lg:w-[292px] shrink-0 bg-[#f8f6f2] border-t lg:border-t-0 lg:border-r border-[#dfd9cf] flex flex-col min-h-0">
@@ -132,16 +258,24 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
             </a>
           )}
         </div>
-        <h2
-          className="mt-1.5 text-[18px] leading-[1.2] text-[#1b1a18] line-clamp-2"
-          style={{ fontFamily: "'Gambarino', Georgia, serif" }}
-        >
-          {essay.title}
-        </h2>
-        <p className="mt-1 text-[12px] text-[#5c574f] truncate">
-          {essay.author}
-          {essay.authorHandle ? ` · ${essay.authorHandle}` : ''}
-        </p>
+        {essay.title ? (
+          <h2
+            className="mt-1.5 text-[18px] leading-[1.2] text-[#1b1a18] line-clamp-2"
+            style={{ fontFamily: "'Gambarino', Georgia, serif" }}
+          >
+            {essay.title}
+          </h2>
+        ) : essay.sourceType === 'paste' ? (
+          <p className="mt-1.5 text-[12px] text-[#7a7367]">
+            No title or author set — add them in the inspector if you like.
+          </p>
+        ) : null}
+        {essay.author && (
+          <p className="mt-1 text-[12px] text-[#5c574f] truncate">
+            {essay.author}
+            {essay.authorHandle ? ` · ${essay.authorHandle}` : ''}
+          </p>
+        )}
 
         {selectedBlockIds.length > 1 && (
           <div className="mt-2.5 flex items-center justify-between px-2.5 py-1.5 rounded-md bg-[#f1ede5] border border-[#dad2c4] text-[11.5px] text-[#3a362f]">
@@ -175,14 +309,7 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
 
       {/* Filter tabs */}
       <div className="px-3 pt-2.5 pb-2 border-b border-[#e5dfd5] flex items-center gap-1 overflow-x-auto">
-        {(
-          [
-            { id: 'all', label: 'All' },
-            { id: 'quote', label: 'Quotes' },
-            { id: 'list', label: 'Lists' },
-            { id: 'paragraph', label: 'Body' },
-          ] as Array<{ id: FilterTab; label: string }>
-        ).map((tab) => {
+        {tabs.map((tab) => {
           const active = filter === tab.id;
           return (
             <button
@@ -209,106 +336,37 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
         })}
       </div>
 
-      {/* Scrollable verbatim block list with + join toggle */}
+      {/* Scrollable clean verbatim block list + collapsed Filtered group */}
       <div className="lg:flex-1 lg:overflow-y-auto max-h-[380px] lg:max-h-none overflow-y-auto editorial-scroll p-2.5 space-y-1.5">
         {filteredBlocks.length === 0 ? (
           <div className="p-6 text-center text-[12.5px] text-[#8a8377]">
             No {filter} blocks found in this essay.
           </div>
         ) : (
-          filteredBlocks.map((block) => {
-            const state = joinEligibility.get(block.id);
-            const isSelected = Boolean(state?.joined);
-            const showJoinBtn = block.type !== 'list';
+          filteredBlocks.map((block) => renderBlockCard(block, false))
+        )}
 
-            return (
-              <div
-                key={block.id}
-                className={`group relative rounded-md transition-all border ${
-                  isSelected
-                    ? 'bg-[#ffffff] border-[#1b1a18]/30 shadow-[0_1px_3px_rgba(27,26,24,0.08)]'
-                    : 'bg-transparent border-transparent hover:bg-[#f0ece4]'
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => onSelectBlock(block)}
-                  className="w-full text-left p-3 pr-9 cursor-pointer block"
-                >
-                  <div className="flex items-center justify-between gap-2 mb-1">
-                    <span
-                      className={`inline-flex items-center gap-1 text-[10.5px] uppercase tracking-[0.08em] font-medium ${
-                        isSelected ? 'text-[#a34a32]' : 'text-[#8a8377]'
-                      }`}
-                    >
-                      {iconForType(block.type)}
-                      <span>{block.label || block.type}</span>
-                    </span>
-                  </div>
-
-                  {block.type === 'list' && block.items ? (
-                    <ul className="space-y-1 text-[12.5px] leading-[1.4] text-[#2b2925]">
-                      {block.items.slice(0, 3).map((item, i) => (
-                        <li key={i} className="line-clamp-1">
-                          <span className="text-[#8a8377] mr-1.5 tabular-nums">
-                            {block.ordered ? `${i + 1}.` : '—'}
-                          </span>
-                          {item}
-                        </li>
-                      ))}
-                      {block.items.length > 3 && (
-                        <li className="text-[11px] text-[#8a8377]">
-                          +{block.items.length - 3} more items
-                        </li>
-                      )}
-                    </ul>
-                  ) : (
-                    <p
-                      className={`text-[13px] leading-[1.45] line-clamp-3 ${
-                        block.type === 'quote' ? 'text-[#1b1a18] italic' : 'text-[#33302b]'
-                      }`}
-                      style={
-                        block.type === 'quote'
-                          ? { fontFamily: "'Boska', Georgia, serif", fontSize: '14px' }
-                          : undefined
-                      }
-                    >
-                      {block.text}
-                    </p>
-                  )}
-                </button>
-
-                {showJoinBtn && state && (
-                  <button
-                    type="button"
-                    id={`join-btn-${block.id}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (state.canToggle) onToggleJoinBlock(block);
-                    }}
-                    disabled={!state.canToggle}
-                    title={state.reason}
-                    aria-label={state.reason}
-                    className={`absolute top-2.5 right-2 w-6 h-6 rounded flex items-center justify-center border transition-colors ${
-                      state.joined && selectedBlockIds.length > 1
-                        ? 'bg-[#a34a32] border-[#a34a32] text-white cursor-pointer hover:bg-[#8d3f2a]'
-                        : state.joined
-                          ? 'bg-[#1b1a18] border-[#1b1a18] text-white opacity-90 cursor-default'
-                          : state.canToggle
-                            ? 'bg-white border-[#d2c9b8] text-[#4a453d] hover:border-[#a34a32] hover:text-[#a34a32] cursor-pointer'
-                            : 'bg-transparent border-transparent text-[#b8b0a3] opacity-40 cursor-not-allowed'
-                    }`}
-                  >
-                    {state.joined ? (
-                      <Check className="w-3 h-3" />
-                    ) : (
-                      <Plus className="w-3.5 h-3.5" />
-                    )}
-                  </button>
-                )}
+        {junkBlocks.length > 0 && filter === 'all' && (
+          <div className="pt-2 mt-2 border-t border-[#e5dfd5]">
+            <button
+              type="button"
+              id="toggle-filtered-blocks-btn"
+              onClick={() => setShowFiltered((v) => !v)}
+              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded text-[11px] font-medium uppercase tracking-[0.08em] text-[#7a7367] hover:bg-[#eee9e0] transition-colors cursor-pointer"
+            >
+              <span>Filtered / Furniture ({junkBlocks.length})</span>
+              {showFiltered ? (
+                <ChevronDown className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronRight className="w-3.5 h-3.5" />
+              )}
+            </button>
+            {showFiltered && (
+              <div className="mt-1.5 space-y-1">
+                {junkBlocks.map((block) => renderBlockCard(block, true))}
               </div>
-            );
-          })
+            )}
+          </div>
         )}
       </div>
     </aside>

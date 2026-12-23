@@ -122,6 +122,7 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
     }, [block, joinedBlocks]);
 
     const isList = activeBlocks.length === 1 && activeBlocks[0].type === 'list';
+    const isCode = activeBlocks.length === 1 && activeBlocks[0].type === 'code';
 
     const listItems = useMemo(() => {
       if (!isList) return [];
@@ -158,16 +159,25 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
       () =>
         isList
           ? listItems.join(' ').length
-          : segments.reduce((sum, s) => sum + s.body.length, 0),
-      [isList, listItems, segments]
+          : isCode
+            ? (activeBlocks[0].code ?? activeBlocks[0].text).length
+            : segments.reduce((sum, s) => sum + s.body.length, 0),
+      [activeBlocks, isCode, isList, listItems, segments]
     );
 
     const leadSegment = segments[0];
-    const displayQuoteChar = !isList && leadSegment?.type === 'quote' ? leadSegment.quoteChar : leadSegment?.quoteChar;
-    const publicationLabel = (essay.publication || 'Folio Edition').trim();
-    const authorLine = essay.author?.trim() || 'Author';
-    const handleLine = essay.authorHandle?.trim();
+    const displayQuoteChar = !isList && !isCode ? leadSegment?.quoteChar : null;
+    const publicationLabel = essay.publication?.trim() || '';
+    const authorLine = essay.author?.trim() || '';
+    const handleLine = essay.authorHandle?.trim() || '';
     const showHeading = showTitle && Boolean(essay.title?.trim());
+    const showAuthorLine = showAuthor && Boolean(authorLine);
+    const titleFontSize = (base: number) => {
+      const len = essay.title?.length ?? 0;
+      if (len > 82) return Math.max(12, base - 2.5);
+      if (len > 54) return Math.max(12.5, base - 1.5);
+      return base;
+    };
 
     // Canonical paddings tuned to give the hero text maximum presence without edge crowding
     const padX = isWide ? 72 : isTall ? 78 : 76;
@@ -195,11 +205,13 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
 
     const fallbackSize = isList
       ? computeListFontSize(listItems.length, totalTextLen, ratio)
-      : computeQuoteFontSize(
-          totalTextLen,
-          ratio,
-          presetKind === 'photo' ? 'photo' : leadingKind === 'sans' ? 'sans' : 'serif'
-        );
+      : isCode
+        ? 26
+        : computeQuoteFontSize(
+            totalTextLen,
+            ratio,
+            presetKind === 'photo' ? 'photo' : leadingKind === 'sans' ? 'sans' : 'serif'
+          );
 
     const bodySlotRef = useRef<HTMLDivElement | null>(null);
     const measureContentRef = useRef<HTMLDivElement | null>(null);
@@ -222,8 +234,8 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
     // DOM-measured auto-fit: start large and step down until content fills the slot cleanly
     const contentSignature = useMemo(
       () =>
-        `${preset.id}|${ratio}|${showHeading ? essay.title : ''}|${showAuthor}|${showDate}|${isList ? listItems.join('~') : segments.map((s) => `${s.blockId}:${s.body}`).join('||')}|${fontEpoch}`,
-      [essay.title, fontEpoch, isList, listItems, preset.id, ratio, segments, showAuthor, showDate, showHeading]
+        `${preset.id}|${ratio}|${showHeading ? essay.title : ''}|${showAuthorLine ? authorLine : ''}|${publicationLabel}|${showDate}|${isList ? listItems.join('~') : isCode ? activeBlocks[0].text : segments.map((s) => `${s.blockId}:${s.body}`).join('||')}|${fontEpoch}`,
+      [activeBlocks, authorLine, essay.title, fontEpoch, isCode, isList, listItems, preset.id, publicationLabel, ratio, segments, showAuthorLine, showDate, showHeading]
     );
 
     useLayoutEffect(() => {
@@ -232,34 +244,85 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
       if (!slot || !content) return;
 
       const availableH = slot.clientHeight;
-      if (availableH <= 0) return;
+      const availableW = slot.clientWidth;
+      if (availableH <= 0 || availableW <= 0) return;
 
-      const { max, min, step } = getAutoFitBounds(ratio, presetKind, isList);
+      const { max, min, step } = isCode
+        ? { max: 32, min: 14, step: 1 }
+        : getAutoFitBounds(ratio, presetKind, isList);
       // Target comfortable breathing room so descenders/highlights never clip
       const targetMaxH = availableH * 0.94;
 
       let chosen = min;
-      // Binary-friendly fast step down from max -> min using exact DOM reflow
+      // Step down from max -> min using exact DOM reflow (height + width guard)
       for (let size = max; size >= min; size -= step) {
-        const lh = getDisplayLineHeight(size, leadingKind);
+        const lh = isCode ? 1.45 : getDisplayLineHeight(size, leadingKind);
         content.style.fontSize = `${size}px`;
         content.style.lineHeight = String(lh);
-        // Update CSS variable used by hanging quote marks / list numerals / paragraph gaps
         content.style.setProperty('--folio-fs', `${size}px`);
-        if (content.scrollHeight <= targetMaxH) {
+        if (content.scrollHeight <= targetMaxH && content.scrollWidth <= availableW + 2) {
           chosen = size;
           break;
         }
       }
 
       content.style.fontSize = `${chosen}px`;
-      content.style.lineHeight = String(getDisplayLineHeight(chosen, leadingKind));
+      content.style.lineHeight = String(isCode ? 1.45 : getDisplayLineHeight(chosen, leadingKind));
       content.style.setProperty('--folio-fs', `${chosen}px`);
       setFittedSize(chosen);
-    }, [contentSignature, isList, leadingKind, presetKind, ratio]);
+    }, [contentSignature, isCode, isList, leadingKind, presetKind, ratio]);
 
     const fontSize = fittedSize;
-    const lineHeight = getDisplayLineHeight(fontSize, leadingKind);
+    const lineHeight = isCode ? 1.45 : getDisplayLineHeight(fontSize, leadingKind);
+
+    /** Renders a verbatim code block (with optional lead-in sentence) in self-hosted JetBrains Mono. */
+    const renderCodeBlock = (darkSurface: boolean) => {
+      const codeBlock = activeBlocks[0];
+      const codeText = codeBlock.code ?? codeBlock.text;
+      const leadIn = codeBlock.leadIn;
+      const surfaceBg = darkSurface ? 'rgba(255,255,255,0.06)' : 'rgba(27,26,24,0.05)';
+      const surfaceBorder = darkSurface ? 'rgba(255,255,255,0.14)' : 'rgba(27,26,24,0.14)';
+
+      return (
+        <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '0.65em' }}>
+          {leadIn && (
+            <p
+              className="editorial-text"
+              style={{
+                margin: 0,
+                fontFamily: preset.metaFont,
+                fontSize: '0.92em',
+                lineHeight: 1.35,
+                color: darkSurface ? 'rgba(247,243,236,0.9)' : preset.textColor,
+                textAlign: 'left',
+              }}
+            >
+              {leadIn}
+            </p>
+          )}
+          <pre
+            style={{
+              margin: 0,
+              padding: '0.85em 1em',
+              backgroundColor: surfaceBg,
+              border: `1px solid ${surfaceBorder}`,
+              borderRadius: 6,
+              fontFamily: "'JetBrains Mono', ui-monospace, SFMono-Regular, monospace",
+              fontSize: '0.82em',
+              lineHeight: 1.5,
+              whiteSpace: 'pre-wrap',
+              wordBreak: 'break-word',
+              color: darkSurface ? '#F2F0EB' : preset.textColor,
+              textAlign: 'left',
+              boxSizing: 'border-box',
+              width: '100%',
+            }}
+          >
+            <code>{codeText}</code>
+          </pre>
+        </div>
+      );
+    };
 
     /** Renders single or joined multi-paragraph verbatim text with click-to-highlight. */
     const renderSegments = (darkSurface: boolean, wrapQuotes = false) => {
@@ -411,29 +474,31 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
         }}
       >
         {/* Quiet top masthead */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 20,
-            paddingBottom: isWide ? 14 : 18,
-            borderBottom: `1px solid ${preset.ruleColor}`,
-            opacity: 0.85,
-            fontFamily: preset.metaFont,
-            fontSize: isWide ? 15 : 17,
-            letterSpacing: '0.14em',
-            textTransform: 'uppercase',
-            fontWeight: 500,
-            color: preset.secondaryTextColor,
-            flexShrink: 0,
-          }}
-        >
-          <span>{publicationLabel}</span>
-          {formattedDate && (
-            <span style={{ letterSpacing: '0.09em', fontWeight: 400 }}>{formattedDate}</span>
-          )}
-        </div>
+        {(publicationLabel || formattedDate) && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: publicationLabel ? 'space-between' : 'flex-end',
+              gap: 20,
+              paddingBottom: isWide ? 14 : 18,
+              borderBottom: `1px solid ${preset.ruleColor}`,
+              opacity: 0.85,
+              fontFamily: preset.metaFont,
+              fontSize: isWide ? 15 : 17,
+              letterSpacing: '0.14em',
+              textTransform: 'uppercase',
+              fontWeight: 500,
+              color: preset.secondaryTextColor,
+              flexShrink: 0,
+            }}
+          >
+            {publicationLabel && <span>{publicationLabel}</span>}
+            {formattedDate && (
+              <span style={{ letterSpacing: '0.09em', fontWeight: 400 }}>{formattedDate}</span>
+            )}
+          </div>
+        )}
 
         {/* Hero pull quote slot */}
         <div
@@ -453,16 +518,18 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
             ref={measureContentRef}
             style={{
               position: 'relative',
-              fontFamily: isList ? preset.metaFont : preset.bodyFont,
+              fontFamily: isList || isCode ? preset.metaFont : preset.bodyFont,
               fontSize,
               lineHeight,
-              letterSpacing: !isList && fontSize >= 56 ? '-0.024em' : '-0.012em',
+              letterSpacing: !isList && !isCode && fontSize >= 56 ? '-0.024em' : '-0.012em',
               color: preset.textColor,
-              paddingLeft: !isList && displayQuoteChar ? '0.68em' : 0,
+              paddingLeft: !isList && !isCode && displayQuoteChar ? '0.68em' : 0,
               ['--folio-fs' as string]: `${fontSize}px`,
             }}
           >
-            {isList ? (
+            {isCode ? (
+              renderCodeBlock(false)
+            ) : isList ? (
               renderListItems(
                 false,
                 preset.headlineFont,
@@ -496,22 +563,22 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
           </div>
         </div>
 
-        {/* Quiet footer attribution (no stray section sign) */}
-        {(showAuthor || showHeading) && (
+        {/* Quiet footer attribution (no stray section sign; hidden if empty) */}
+        {(showAuthorLine || showHeading) && (
           <div
             style={{
               paddingTop: isWide ? 14 : 18,
               borderTop: `1px solid ${preset.ruleColor}`,
               display: 'flex',
-              alignItems: 'baseline',
-              justifyContent: 'space-between',
+              alignItems: 'flex-end',
+              justifyContent: showAuthorLine ? 'space-between' : 'flex-end',
               gap: 24,
               flexShrink: 0,
               fontFamily: preset.metaFont,
             }}
           >
-            <div style={{ minWidth: 0, display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'nowrap' }}>
-              {showAuthor && (
+            {showAuthorLine && (
+              <div style={{ minWidth: 0, display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'nowrap', flexShrink: 0 }}>
                 <span
                   style={{
                     fontSize: isWide ? 19 : 21,
@@ -523,28 +590,30 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
                 >
                   {authorLine}
                 </span>
-              )}
-              {showAuthor && handleLine && (
-                <span
-                  style={{
-                    fontSize: isWide ? 16 : 17,
-                    color: preset.secondaryTextColor,
-                    flexShrink: 0,
-                  }}
-                >
-                  {handleLine}
-                </span>
-              )}
-            </div>
+                {handleLine && (
+                  <span
+                    style={{
+                      fontSize: isWide ? 16 : 17,
+                      color: preset.secondaryTextColor,
+                      flexShrink: 0,
+                    }}
+                  >
+                    {handleLine}
+                  </span>
+                )}
+              </div>
+            )}
             {showHeading && (
               <span
                 style={{
-                  fontSize: isWide ? 16 : 17,
+                  fontSize: titleFontSize(isWide ? 16 : 17),
+                  lineHeight: 1.24,
                   color: preset.secondaryTextColor,
-                  whiteSpace: 'nowrap',
+                  display: '-webkit-box',
+                  WebkitLineClamp: 2,
+                  WebkitBoxOrient: 'vertical',
                   overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  maxWidth: '58%',
+                  maxWidth: showAuthorLine ? '62%' : '100%',
                   textAlign: 'right',
                 }}
               >
@@ -560,6 +629,8 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
       const outerPad = isWide ? 24 : 44;
       const innerPadX = isWide ? 40 : isTall ? 72 : 70;
       const innerPadY = isWide ? 24 : 54;
+      const hasBookHeader = showHeading || Boolean(publicationLabel);
+      const hasBookFooter = showAuthorLine || Boolean(formattedDate) || Boolean(publicationLabel);
 
       return (
         <div
@@ -585,21 +656,28 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
             }}
           >
             {/* Running header */}
-            <div
-              style={{
-                textAlign: 'center',
-                fontFamily: preset.metaFont,
-                fontSize: isWide ? 14 : 15,
-                letterSpacing: '0.2em',
-                textTransform: 'uppercase',
-                color: preset.secondaryTextColor,
-                flexShrink: 0,
-              }}
-            >
-              {showHeading ? essay.title : publicationLabel}
-            </div>
+            {hasBookHeader && (
+              <div
+                style={{
+                  textAlign: 'center',
+                  fontFamily: preset.metaFont,
+                  fontSize: titleFontSize(isWide ? 14 : 15),
+                  letterSpacing: '0.16em',
+                  textTransform: 'uppercase',
+                  color: preset.secondaryTextColor,
+                  lineHeight: 1.28,
+                  display: '-webkit-box',
+                  WebkitLineClamp: 2,
+                  WebkitBoxOrient: 'vertical',
+                  overflow: 'hidden',
+                  flexShrink: 0,
+                }}
+              >
+                {showHeading ? essay.title : publicationLabel}
+              </div>
+            )}
 
-            {/* Strictly left-aligned literary body */}
+            {/* Strictly left-aligned literary body (no negative text-indent clipping) */}
             <div
               ref={bodySlotRef}
               style={{
@@ -617,79 +695,85 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
                 ref={measureContentRef}
                 style={{
                   width: '100%',
-                  fontFamily: preset.bodyFont,
+                  fontFamily: isCode ? preset.metaFont : preset.bodyFont,
                   fontSize,
                   lineHeight,
-                  fontStyle: !isList && leadSegment?.type === 'quote' ? 'italic' : 'normal',
+                  fontStyle: !isList && !isCode && leadSegment?.type === 'quote' ? 'italic' : 'normal',
                   letterSpacing: '-0.008em',
                   color: preset.textColor,
                   textAlign: 'left',
-                  textIndent: !isList && displayQuoteChar ? '-0.36em' : 0,
+                  textIndent: 0,
                 }}
               >
-                {isList
-                  ? renderListItems(
-                      false,
-                      preset.bodyFont,
-                      effectiveAccent,
-                      Boolean(activeBlocks[0].ordered),
-                      false
-                    )
-                  : renderSegments(false, Boolean(leadSegment?.type === 'quote' && displayQuoteChar))}
+                {isCode
+                  ? renderCodeBlock(false)
+                  : isList
+                    ? renderListItems(
+                        false,
+                        preset.bodyFont,
+                        effectiveAccent,
+                        Boolean(activeBlocks[0].ordered),
+                        false
+                      )
+                    : renderSegments(false, Boolean(displayQuoteChar))}
               </div>
             </div>
 
             {/* Literary folio footer */}
-            <div
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: 6,
-                textAlign: 'center',
-                flexShrink: 0,
-              }}
-            >
+            {hasBookFooter && (
               <div
                 style={{
-                  width: 36,
-                  height: 1.5,
-                  backgroundColor: effectiveAccent,
-                  opacity: 0.65,
-                  marginBottom: 4,
-                }}
-              />
-              {(showAuthor || showDate) && (
-                <div
-                  style={{
-                    fontFamily: preset.bodyFont,
-                    fontStyle: 'italic',
-                    fontSize: isWide ? 21 : 23,
-                    color: preset.textColor,
-                  }}
-                >
-                  {showAuthor ? authorLine : ''}
-                  {showAuthor && showDate && formattedDate ? (
-                    <span style={{ color: preset.secondaryTextColor, fontStyle: 'normal', fontSize: 16 }}>
-                      {'  ·  '}
-                      {formattedDate}
-                    </span>
-                  ) : null}
-                  {!showAuthor && showDate && formattedDate ? formattedDate : null}
-                </div>
-              )}
-              <div
-                style={{
-                  fontFamily: preset.metaFont,
-                  fontSize: 13,
-                  letterSpacing: '0.16em',
-                  textTransform: 'uppercase',
-                  color: preset.secondaryTextColor,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: 6,
+                  textAlign: 'center',
+                  flexShrink: 0,
                 }}
               >
-                {publicationLabel}
+                <div
+                  style={{
+                    width: 36,
+                    height: 1.5,
+                    backgroundColor: effectiveAccent,
+                    opacity: 0.65,
+                    marginBottom: 4,
+                  }}
+                />
+                {(showAuthorLine || Boolean(formattedDate)) && (
+                  <div
+                    style={{
+                      fontFamily: preset.bodyFont,
+                      fontStyle: 'italic',
+                      fontSize: isWide ? 21 : 23,
+                      color: preset.textColor,
+                    }}
+                  >
+                    {showAuthorLine ? authorLine : ''}
+                    {showAuthorLine && formattedDate ? (
+                      <span style={{ color: preset.secondaryTextColor, fontStyle: 'normal', fontSize: 16 }}>
+                        {'  ·  '}
+                        {formattedDate}
+                      </span>
+                    ) : null}
+                    {!showAuthorLine && formattedDate ? formattedDate : null}
+                  </div>
+                )}
+                {publicationLabel && (
+                  <div
+                    style={{
+                      fontFamily: preset.metaFont,
+                      fontSize: 13,
+                      letterSpacing: '0.16em',
+                      textTransform: 'uppercase',
+                      color: preset.secondaryTextColor,
+                    }}
+                  >
+                    {publicationLabel}
+                  </div>
+                )}
               </div>
-            </div>
+            )}
           </div>
         </div>
       );
@@ -710,32 +794,36 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
         }}
       >
         {/* Minimal header */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            fontFamily: preset.metaFont,
-            fontSize: isWide ? 14 : 15,
-            letterSpacing: '0.14em',
-            textTransform: 'uppercase',
-            color: preset.secondaryTextColor,
-            flexShrink: 0,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <span
-              style={{
-                width: 22,
-                height: 2,
-                backgroundColor: effectiveAccent,
-                display: 'inline-block',
-              }}
-            />
-            <span>{publicationLabel}</span>
+        {(publicationLabel || formattedDate) && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: publicationLabel ? 'space-between' : 'flex-end',
+              fontFamily: preset.metaFont,
+              fontSize: isWide ? 14 : 15,
+              letterSpacing: '0.14em',
+              textTransform: 'uppercase',
+              color: preset.secondaryTextColor,
+              flexShrink: 0,
+            }}
+          >
+            {publicationLabel && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <span
+                  style={{
+                    width: 22,
+                    height: 2,
+                    backgroundColor: effectiveAccent,
+                    display: 'inline-block',
+                  }}
+                />
+                <span>{publicationLabel}</span>
+              </div>
+            )}
+            {formattedDate && <span className="tabular-nums">{formattedDate}</span>}
           </div>
-          {formattedDate && <span className="tabular-nums">{formattedDate}</span>}
-        </div>
+        )}
 
         {/* Hero Switzer 500 statement */}
         <div
@@ -765,32 +853,34 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
               textAlign: 'left',
             }}
           >
-            {isList
-              ? renderListItems(
-                  true,
-                  preset.metaFont,
-                  effectiveAccent,
-                  Boolean(activeBlocks[0].ordered),
-                  false
-                )
-              : renderSegments(true, false)}
+            {isCode
+              ? renderCodeBlock(true)
+              : isList
+                ? renderListItems(
+                    true,
+                    preset.metaFont,
+                    effectiveAccent,
+                    Boolean(activeBlocks[0].ordered),
+                    false
+                  )
+                : renderSegments(true, Boolean(displayQuoteChar))}
           </div>
         </div>
 
         {/* Crisp quiet footer */}
-        {(showAuthor || showHeading) && (
+        {(showAuthorLine || showHeading) && (
           <div
             style={{
               borderTop: `1px solid ${preset.ruleColor}`,
               paddingTop: isWide ? 16 : 20,
               display: 'flex',
-              alignItems: 'baseline',
-              justifyContent: 'space-between',
+              alignItems: 'flex-end',
+              justifyContent: showAuthorLine ? 'space-between' : 'flex-end',
               gap: 24,
               flexShrink: 0,
             }}
           >
-            {showAuthor && (
+            {showAuthorLine && (
               <div
                 style={{
                   fontFamily: preset.bodyFont,
@@ -821,12 +911,14 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
               <div
                 style={{
                   fontFamily: preset.metaFont,
-                  fontSize: 14,
+                  fontSize: titleFontSize(14),
+                  lineHeight: 1.28,
                   color: preset.secondaryTextColor,
-                  whiteSpace: 'nowrap',
+                  display: '-webkit-box',
+                  WebkitLineClamp: 2,
+                  WebkitBoxOrient: 'vertical',
                   overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  maxWidth: '58%',
+                  maxWidth: showAuthorLine ? '62%' : '100%',
                   textAlign: 'right',
                 }}
               >
@@ -845,30 +937,69 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
         essay.coverImagePalette?.muted,
         essay.coverImagePalette?.darkMuted,
       ].filter((c): c is string => Boolean(c));
+      const hasPhotoHeader = Boolean(publicationLabel) || paletteSwatches.length > 0;
+      const hasPhotoFooter = showAuthorLine || showHeading || Boolean(formattedDate);
 
       const imageBlock = (
         <div
           style={{
             position: 'relative',
             overflow: 'hidden',
-            backgroundColor: '#1E1B18',
+            backgroundColor: photoPalette.surface,
             ...(isWide
-              ? { width: '42%', height: '100%', flexShrink: 0 }
+              ? { width: '44%', height: '100%', flexShrink: 0 }
               : { width: '100%', height: isTall ? '38%' : '37%', flexShrink: 0 }),
           }}
         >
           {safePhotoSrc ? (
-            <img
-              src={safePhotoSrc}
-              alt={essay.title || 'Essay cover'}
-              crossOrigin={/^https?:\/\//i.test(safePhotoSrc) ? 'anonymous' : undefined}
-              style={{
-                width: '100%',
-                height: '100%',
-                objectFit: 'cover',
-                display: 'block',
-              }}
-            />
+            isWide ? (
+              <>
+                {/* Blurred backdrop of the same CORS-safe image so 16:9 shows the whole cover cleanly */}
+                <img
+                  src={safePhotoSrc}
+                  alt=""
+                  aria-hidden="true"
+                  crossOrigin={/^https?:\/\//i.test(safePhotoSrc) ? 'anonymous' : undefined}
+                  style={{
+                    position: 'absolute',
+                    inset: -24,
+                    width: 'calc(100% + 48px)',
+                    height: 'calc(100% + 48px)',
+                    objectFit: 'cover',
+                    filter: 'blur(22px) brightness(0.66) saturate(1.08)',
+                    transform: 'scale(1.06)',
+                    display: 'block',
+                  }}
+                />
+                <img
+                  src={safePhotoSrc}
+                  alt={essay.title || 'Essay cover'}
+                  crossOrigin={/^https?:\/\//i.test(safePhotoSrc) ? 'anonymous' : undefined}
+                  style={{
+                    position: 'relative',
+                    zIndex: 1,
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'contain',
+                    padding: 18,
+                    boxSizing: 'border-box',
+                    display: 'block',
+                  }}
+                />
+              </>
+            ) : (
+              <img
+                src={safePhotoSrc}
+                alt={essay.title || 'Essay cover'}
+                crossOrigin={/^https?:\/\//i.test(safePhotoSrc) ? 'anonymous' : undefined}
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  objectFit: 'cover',
+                  display: 'block',
+                }}
+              />
+            )
           ) : (
             <div
               style={{
@@ -888,17 +1019,17 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
               Upload Cover Photo
             </div>
           )}
-          <div
-            style={{
-              position: 'absolute',
-              inset: 0,
-              background: isWide
-                ? `linear-gradient(to right, rgba(0,0,0,0) 74%, ${photoPalette.surface} 100%)`
-                : `linear-gradient(to bottom, rgba(0,0,0,0) 70%, ${photoPalette.surface} 100%)`,
-              opacity: 0.36,
-              pointerEvents: 'none',
-            }}
-          />
+          {!isWide && (
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                background: `linear-gradient(to bottom, rgba(0,0,0,0) 70%, ${photoPalette.surface} 100%)`,
+                opacity: 0.36,
+                pointerEvents: 'none',
+              }}
+            />
+          )}
         </div>
       );
 
@@ -929,47 +1060,51 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
             }}
           >
             {/* Header + extracted palette dots */}
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 16,
-                flexShrink: 0,
-              }}
-            >
-              <span
+            {hasPhotoHeader && (
+              <div
                 style={{
-                  fontFamily: preset.metaFont,
-                  fontSize: isWide ? 14 : 15,
-                  letterSpacing: '0.14em',
-                  textTransform: 'uppercase',
-                  color: photoPalette.accent,
-                  fontWeight: 500,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: publicationLabel ? 'space-between' : 'flex-end',
+                  gap: 16,
+                  flexShrink: 0,
                 }}
               >
-                {publicationLabel}
-              </span>
-              {paletteSwatches.length > 0 && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  {paletteSwatches.slice(0, 4).map((hex, i) => (
-                    <span
-                      key={i}
-                      style={{
-                        width: 9,
-                        height: 9,
-                        borderRadius: '999px',
-                        backgroundColor: hex,
-                        border: '1px solid rgba(255,255,255,0.22)',
-                        display: 'inline-block',
-                      }}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
+                {publicationLabel && (
+                  <span
+                    style={{
+                      fontFamily: preset.metaFont,
+                      fontSize: isWide ? 14 : 15,
+                      letterSpacing: '0.14em',
+                      textTransform: 'uppercase',
+                      color: photoPalette.accent,
+                      fontWeight: 500,
+                    }}
+                  >
+                    {publicationLabel}
+                  </span>
+                )}
+                {paletteSwatches.length > 0 && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    {paletteSwatches.slice(0, 4).map((hex, i) => (
+                      <span
+                        key={i}
+                        style={{
+                          width: 9,
+                          height: 9,
+                          borderRadius: '999px',
+                          backgroundColor: hex,
+                          border: '1px solid rgba(255,255,255,0.22)',
+                          display: 'inline-block',
+                        }}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
-            {/* Auto-fitted quote slot filling panel richly */}
+            {/* Auto-fitted quote slot (no negative text-indent clipping) */}
             <div
               ref={bodySlotRef}
               style={{
@@ -986,69 +1121,75 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
               <div
                 ref={measureContentRef}
                 style={{
-                  fontFamily: isList ? preset.metaFont : preset.bodyFont,
+                  fontFamily: isList || isCode ? preset.metaFont : preset.bodyFont,
                   fontSize,
                   lineHeight,
-                  letterSpacing: !isList && fontSize >= 48 ? '-0.02em' : '-0.012em',
+                  letterSpacing: !isList && !isCode && fontSize >= 48 ? '-0.02em' : '-0.012em',
                   color: photoPalette.text,
                   textAlign: 'left',
-                  textIndent: !isList && displayQuoteChar ? '-0.36em' : 0,
+                  textIndent: 0,
                 }}
               >
-                {isList
-                  ? renderListItems(
-                      true,
-                      preset.metaFont,
-                      photoPalette.accent,
-                      Boolean(activeBlocks[0].ordered),
-                      false
-                    )
-                  : renderSegments(true, Boolean(leadSegment?.type === 'quote' && displayQuoteChar))}
+                {isCode
+                  ? renderCodeBlock(true)
+                  : isList
+                    ? renderListItems(
+                        true,
+                        preset.metaFont,
+                        photoPalette.accent,
+                        Boolean(activeBlocks[0].ordered),
+                        false
+                      )
+                    : renderSegments(true, Boolean(displayQuoteChar))}
               </div>
             </div>
 
             {/* Quiet footer */}
-            {(showAuthor || showHeading || formattedDate) && (
+            {hasPhotoFooter && (
               <div
                 style={{
                   borderTop: `1px solid ${photoPalette.rule}`,
                   paddingTop: 14,
                   display: 'flex',
-                  alignItems: 'baseline',
-                  justifyContent: 'space-between',
+                  alignItems: 'flex-end',
+                  justifyContent: showAuthorLine || showHeading ? 'space-between' : 'flex-end',
                   gap: 20,
                   flexShrink: 0,
                 }}
               >
-                <div style={{ minWidth: 0 }}>
-                  {showAuthor && (
-                    <div
-                      style={{
-                        fontFamily: preset.metaFont,
-                        fontSize: isWide ? 18 : 19,
-                        fontWeight: 500,
-                        color: photoPalette.text,
-                      }}
-                    >
-                      {authorLine}
-                    </div>
-                  )}
-                  {showHeading && (
-                    <div
-                      style={{
-                        fontFamily: preset.metaFont,
-                        fontSize: isWide ? 14 : 15,
-                        color: photoPalette.secondaryText,
-                        marginTop: showAuthor ? 3 : 0,
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                      }}
-                    >
-                      {essay.title}
-                    </div>
-                  )}
-                </div>
+                {(showAuthorLine || showHeading) && (
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    {showAuthorLine && (
+                      <div
+                        style={{
+                          fontFamily: preset.metaFont,
+                          fontSize: isWide ? 18 : 19,
+                          fontWeight: 500,
+                          color: photoPalette.text,
+                        }}
+                      >
+                        {authorLine}
+                      </div>
+                    )}
+                    {showHeading && (
+                      <div
+                        style={{
+                          fontFamily: preset.metaFont,
+                          fontSize: titleFontSize(isWide ? 14 : 15),
+                          lineHeight: 1.26,
+                          color: photoPalette.secondaryText,
+                          marginTop: showAuthorLine ? 3 : 0,
+                          display: '-webkit-box',
+                          WebkitLineClamp: 2,
+                          WebkitBoxOrient: 'vertical',
+                          overflow: 'hidden',
+                        }}
+                      >
+                        {essay.title}
+                      </div>
+                    )}
+                  </div>
+                )}
                 {formattedDate && (
                   <span
                     style={{
@@ -1068,157 +1209,149 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
       );
     };
 
-    const renderListFramework = () => (
-      <div
-        style={{
-          position: 'relative',
-          zIndex: 2,
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'space-between',
-          width: '100%',
-          height: '100%',
-          padding: `${isWide ? 30 : 62}px ${isWide ? 44 : padX}px`,
-          boxSizing: 'border-box',
-        }}
-      >
-        {/* Top header */}
-        <div style={{ flexShrink: 0 }}>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              fontFamily: preset.metaFont,
-              fontSize: isWide ? 14 : 16,
-              letterSpacing: '0.14em',
-              textTransform: 'uppercase',
-              color: effectiveAccent,
-              fontWeight: 600,
-            }}
-          >
-            <span>{publicationLabel}</span>
-            <span style={{ color: preset.secondaryTextColor, fontWeight: 400 }}>
-              {isList
-                ? `${listItems.length} ${activeBlocks[0].ordered ? 'Principles' : 'Notes'}`
-                : formattedDate ?? 'Excerpt'}
-            </span>
-          </div>
+    const renderListFramework = () => {
+      const hasListHeader = Boolean(publicationLabel) || isList || Boolean(formattedDate) || showHeading;
+      const hasListFooter = showAuthorLine || Boolean(publicationLabel) || Boolean(formattedDate);
 
-          {showHeading && (
-            <h2
-              style={{
-                margin: `${isWide ? 8 : 18}px 0 0`,
-                fontFamily: preset.headlineFont,
-                fontSize: isWide ? 34 : isTall ? 52 : 46,
-                fontWeight: 400,
-                lineHeight: 1.06,
-                letterSpacing: '-0.024em',
-                color: preset.textColor,
-                textWrap: 'balance',
-              }}
-            >
-              {essay.title}
-            </h2>
-          )}
-
-          <div
-            style={{
-              height: 2,
-              backgroundColor: preset.textColor,
-              marginTop: isWide ? 10 : 22,
-              opacity: 0.85,
-            }}
-          />
-        </div>
-
-        {/* Auto-fitted items or clean titled text card (no fake "01" item) */}
+      return (
         <div
-          ref={bodySlotRef}
           style={{
-            flex: 1,
-            minHeight: 0,
+            position: 'relative',
+            zIndex: 2,
             display: 'flex',
             flexDirection: 'column',
-            justifyContent: 'center',
-            paddingTop: isWide ? 8 : 20,
-            paddingBottom: isWide ? 8 : 20,
-            overflow: 'hidden',
+            justifyContent: 'space-between',
+            width: '100%',
+            height: '100%',
+            padding: `${isWide ? 30 : 62}px ${isWide ? 44 : padX}px`,
+            boxSizing: 'border-box',
           }}
         >
-          <div
-            ref={measureContentRef}
-            style={{
-              fontFamily: preset.bodyFont,
-              fontSize,
-              lineHeight,
-              letterSpacing: '-0.012em',
-              color: preset.textColor,
-              textAlign: 'left',
-              width: '100%',
-            }}
-          >
-            {isList ? (
-              renderListItems(
-                false,
-                preset.headlineFont,
-                effectiveAccent,
-                Boolean(activeBlocks[0].ordered),
-                true
-              )
-            ) : (
-              renderSegments(false, false)
-            )}
-          </div>
-        </div>
+          {/* Top header */}
+          {hasListHeader && (
+            <div style={{ flexShrink: 0 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: publicationLabel ? 'space-between' : 'flex-end',
+                  fontFamily: preset.metaFont,
+                  fontSize: isWide ? 14 : 16,
+                  letterSpacing: '0.14em',
+                  textTransform: 'uppercase',
+                  color: effectiveAccent,
+                  fontWeight: 600,
+                }}
+              >
+                {publicationLabel && <span>{publicationLabel}</span>}
+                <span style={{ color: preset.secondaryTextColor, fontWeight: 400 }}>
+                  {isList
+                    ? `${listItems.length} ${activeBlocks[0].ordered ? 'Principles' : 'Points'}`
+                    : formattedDate ?? ''}
+                </span>
+              </div>
 
-        {!isList && (
-          <div
-            data-ui-only="true"
-            style={{
-              paddingBottom: isWide ? 8 : 12,
-              fontSize: isWide ? 13 : 15,
-              lineHeight: 1.25,
-              fontFamily: preset.metaFont,
-              color: preset.secondaryTextColor,
-              opacity: 0.78,
-              flexShrink: 0,
-            }}
-          >
-            Pick a list block for numbered cards.
-          </div>
-        )}
-
-        {/* Footer */}
-        {(showAuthor || formattedDate) && (
-          <div
-            style={{
-              borderTop: `1px solid ${preset.ruleColor}`,
-              paddingTop: isWide ? 14 : 18,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              fontFamily: preset.metaFont,
-              fontSize: isWide ? 17 : 18,
-              color: preset.secondaryTextColor,
-              flexShrink: 0,
-            }}
-          >
-            <span>
-              {showAuthor ? (
-                <>
-                  <strong style={{ color: preset.textColor, fontWeight: 600 }}>{authorLine}</strong>
-                  {handleLine ? ` · ${handleLine}` : ''}
-                </>
-              ) : (
-                publicationLabel
+              {showHeading && (
+                <h2
+                  style={{
+                    margin: `${isWide ? 8 : 18}px 0 0`,
+                    fontFamily: preset.headlineFont,
+                    fontSize: isWide ? 34 : isTall ? 52 : 46,
+                    fontWeight: 400,
+                    lineHeight: 1.06,
+                    letterSpacing: '-0.024em',
+                    color: preset.textColor,
+                    textWrap: 'balance',
+                  }}
+                >
+                  {essay.title}
+                </h2>
               )}
-            </span>
-            {formattedDate && <span>{formattedDate}</span>}
+
+              <div
+                style={{
+                  height: 2,
+                  backgroundColor: preset.textColor,
+                  marginTop: isWide ? 10 : 22,
+                  opacity: 0.85,
+                }}
+              />
+            </div>
+          )}
+
+          {/* Real list items or code block (App guards non-list blocks from using List preset) */}
+          <div
+            ref={bodySlotRef}
+            style={{
+              flex: 1,
+              minHeight: 0,
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'center',
+              paddingTop: isWide ? 8 : 20,
+              paddingBottom: isWide ? 8 : 20,
+              overflow: 'hidden',
+            }}
+          >
+            <div
+              ref={measureContentRef}
+              style={{
+                fontFamily: isCode ? preset.metaFont : preset.bodyFont,
+                fontSize,
+                lineHeight,
+                letterSpacing: '-0.012em',
+                color: preset.textColor,
+                textAlign: 'left',
+                width: '100%',
+              }}
+            >
+              {isCode
+                ? renderCodeBlock(false)
+                : isList
+                  ? renderListItems(
+                      false,
+                      preset.headlineFont,
+                      effectiveAccent,
+                      Boolean(activeBlocks[0].ordered),
+                      true
+                    )
+                  : renderSegments(false, Boolean(displayQuoteChar))}
+            </div>
           </div>
-        )}
-      </div>
-    );
+
+          {/* Footer */}
+          {hasListFooter && (
+            <div
+              style={{
+                borderTop: `1px solid ${preset.ruleColor}`,
+                paddingTop: isWide ? 14 : 18,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: showAuthorLine || publicationLabel ? 'space-between' : 'flex-end',
+                fontFamily: preset.metaFont,
+                fontSize: isWide ? 17 : 18,
+                color: preset.secondaryTextColor,
+                flexShrink: 0,
+              }}
+            >
+              {(showAuthorLine || publicationLabel) && (
+                <span>
+                  {showAuthorLine ? (
+                    <>
+                      <strong style={{ color: preset.textColor, fontWeight: 600 }}>{authorLine}</strong>
+                      {handleLine ? ` · ${handleLine}` : ''}
+                    </>
+                  ) : (
+                    publicationLabel
+                  )}
+                </span>
+              )}
+              {formattedDate && <span>{formattedDate}</span>}
+            </div>
+          )}
+        </div>
+      );
+    };
 
     const content = (() => {
       switch (preset.id) {

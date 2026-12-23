@@ -58,13 +58,13 @@ export function getAutoFitBounds(
   }
   switch (presetKind) {
     case 'paper':
-      return { max: isWide ? 96 : ratio === '4:5' ? 116 : 108, min: 24, step: 2 };
+      return { max: isWide ? 124 : ratio === '4:5' ? 116 : 108, min: 24, step: isWide ? 1 : 2 };
     case 'book':
-      return { max: isWide ? 108 : ratio === '4:5' ? 98 : 90, min: 23, step: isWide ? 1 : 2 };
+      return { max: isWide ? 124 : ratio === '4:5' ? 98 : 90, min: 23, step: isWide ? 1 : 2 };
     case 'dark':
-      return { max: isWide ? 88 : ratio === '4:5' ? 104 : 96, min: 23, step: 2 };
+      return { max: isWide ? 118 : ratio === '4:5' ? 104 : 96, min: 23, step: isWide ? 1 : 2 };
     case 'photo':
-      return { max: isWide ? 72 : ratio === '4:5' ? 80 : 74, min: 22, step: 2 };
+      return { max: isWide ? 96 : ratio === '4:5' ? 80 : 74, min: 22, step: isWide ? 1 : 2 };
     case 'list':
     default:
       return { max: isWide ? 96 : ratio === '4:5' ? 86 : 80, min: 22, step: isWide ? 1 : 2 };

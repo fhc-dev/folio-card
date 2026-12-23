@@ -33,8 +33,8 @@ export function buildRoughHighlightPaths(
 
   const jitter = (amp: number) => (rand() - 0.5) * 2 * amp;
 
-  const leftPad = edgeLeft === 'round' ? 1.5 : 0;
-  const rightPad = edgeRight === 'round' ? 98.5 : 100;
+  const leftPad = edgeLeft === 'round' ? 0.8 : 0;
+  const rightPad = edgeRight === 'round' ? 99.6 : 100;
 
   // Primary stroke polygon with gentle hand-drawn wave along top and bottom
   const topY1 = 6.5 + jitter(2.2);

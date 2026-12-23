@@ -70,6 +70,36 @@ export const HighlightedText: React.FC<HighlightedTextProps> = ({
       : null;
 
     const fillOpacity = color ? (isDarkSurface ? color.darkOpacity : color.lightOpacity) : 0;
+    const hasTrailingPunct = !nextSame && /[.,;:!?"”'’)\]]+$/.test(token.word);
+
+    // Optional polish: render inline markdown strikethrough (~~~weird~~~) cleanly without literal tildes
+    const strikeMatch = token.word.match(/^([“"‘'(]*)~~~([^~]+)~~~([”"’'.,;:!?\])]*)$/);
+    const renderedWord = strikeMatch ? (
+      <>
+        {strikeMatch[1]}
+        <del style={{ textDecorationThickness: '0.07em', textDecorationColor: 'currentColor' }}>
+          {strikeMatch[2]}
+        </del>
+        {strikeMatch[3]}
+      </>
+    ) : (
+      token.word
+    );
+
+    const svgLeft = prevSame ? '-0.04em' : '-0.08em';
+    const svgRight = nextSame ? '-0.04em' : hasTrailingPunct ? '-0.20em' : '-0.09em';
+    const svgWidth =
+      prevSame && nextSame
+        ? 'calc(100% + 0.08em)'
+        : prevSame
+          ? hasTrailingPunct
+            ? 'calc(100% + 0.24em)'
+            : 'calc(100% + 0.13em)'
+          : nextSame
+            ? 'calc(100% + 0.12em)'
+            : hasTrailingPunct
+              ? 'calc(100% + 0.28em)'
+              : 'calc(100% + 0.17em)';
 
     return (
       <span
@@ -101,9 +131,9 @@ export const HighlightedText: React.FC<HighlightedTextProps> = ({
           position: 'relative',
           display: 'inline',
           paddingLeft: prevSame ? '0.07em' : '0.03em',
-          paddingRight: nextSame ? '0.07em' : '0.03em',
+          paddingRight: nextSame ? '0.07em' : hasTrailingPunct ? '0.08em' : '0.03em',
           marginLeft: prevSame ? '-0.07em' : '-0.03em',
-          marginRight: nextSame ? '-0.07em' : '-0.03em',
+          marginRight: nextSame ? '-0.07em' : hasTrailingPunct ? '-0.08em' : '-0.03em',
           WebkitBoxDecorationBreak: 'clone',
           boxDecorationBreak: 'clone',
           outline: 'none',
@@ -116,11 +146,11 @@ export const HighlightedText: React.FC<HighlightedTextProps> = ({
             preserveAspectRatio="none"
             style={{
               position: 'absolute',
-              left: prevSame ? '-0.04em' : '-0.08em',
-              right: nextSame ? '-0.04em' : '-0.08em',
+              left: svgLeft,
+              right: svgRight,
               top: '0.02em',
               bottom: '0.02em',
-              width: prevSame || nextSame ? 'calc(100% + 0.12em)' : 'calc(100% + 0.16em)',
+              width: svgWidth,
               height: 'calc(100% - 0.04em)',
               pointerEvents: 'none',
               zIndex: 0,
@@ -131,11 +161,11 @@ export const HighlightedText: React.FC<HighlightedTextProps> = ({
             <path
               d={paths.secondary}
               fill={color.hex}
-              fillOpacity={Math.min(0.65, fillOpacity * 0.65)}
+              fillOpacity={Math.min(0.75, fillOpacity * 0.65)}
             />
           </svg>
         )}
-        <span style={{ position: 'relative', zIndex: 1 }}>{token.word}</span>
+        <span style={{ position: 'relative', zIndex: 1 }}>{renderedWord}</span>
       </span>
     );
   };

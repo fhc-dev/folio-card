@@ -118,9 +118,9 @@ export function parsePastedWriting({
   return {
     sourceUrl: 'pasted://local',
     sourceType: 'paste',
-    title: title?.trim() || 'Untitled Passage',
-    publication: publication?.trim() || 'Personal Notes',
-    author: author?.trim() || 'Author',
+    title: title?.trim() || '',
+    publication: publication?.trim() || '',
+    author: author?.trim() || '',
     blocks,
   };
 }
