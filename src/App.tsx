@@ -260,6 +260,15 @@ export function App() {
     }
   }, [activePresetId]);
 
+  const initialUrlHandledRef = useRef(false);
+  useEffect(() => {
+    if (initialUrlHandledRef.current) return;
+    const urlParam = new URLSearchParams(window.location.search).get('url')?.trim();
+    if (!urlParam) return;
+    initialUrlHandledRef.current = true;
+    void handleImportUrl(urlParam);
+  }, [handleImportUrl]);
+
   const handleParsedPaste = useCallback((parsed: ImportedEssay) => {
     setEssay(parsed);
     const best = pickDefaultBlock(parsed.blocks) ?? parsed.blocks[0];
