@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Lock, X } from 'lucide-react';
-import { PURCHASE_URL } from '../lib/license';
+import { CHECKOUT_LOAD_ERROR, openStudioCheckout } from '../lib/paddle';
 
 interface UnlockDialogProps {
   isStudio: boolean;
@@ -18,6 +18,19 @@ export const UnlockDialog: React.FC<UnlockDialogProps> = ({
   const [keyInput, setKeyInput] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isChecking, setIsChecking] = useState(false);
+  const [isOpeningCheckout, setIsOpeningCheckout] = useState(false);
+
+  const handleGetLicense = async () => {
+    setError(null);
+    setIsOpeningCheckout(true);
+    try {
+      await openStudioCheckout();
+    } catch {
+      setError(CHECKOUT_LOAD_ERROR);
+    } finally {
+      setIsOpeningCheckout(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -120,24 +133,15 @@ export const UnlockDialog: React.FC<UnlockDialogProps> = ({
                 >
                   Unlock
                 </button>
-                {PURCHASE_URL ? (
-                  <a
-                    href={PURCHASE_URL}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="h-10 px-4 rounded-md bg-white border border-[#cfc7b9] text-[#1b1a18] text-[13px] font-medium inline-flex items-center justify-center hover:bg-[#efebe3] transition-colors shrink-0"
-                  >
-                    Get a license
-                  </a>
-                ) : (
-                  <button
-                    type="button"
-                    disabled
-                    className="h-10 px-4 rounded-md bg-[#efebe3] border border-[#d6cfc3] text-[#7a7367] text-[13px] font-medium inline-flex items-center justify-center cursor-not-allowed shrink-0"
-                  >
-                    Licenses open soon
-                  </button>
-                )}
+                <button
+                  id="unlock-get-license-btn"
+                  type="button"
+                  onClick={handleGetLicense}
+                  disabled={isOpeningCheckout}
+                  className="h-10 px-4 rounded-md bg-white border border-[#cfc7b9] text-[#1b1a18] text-[13px] font-medium inline-flex items-center justify-center hover:bg-[#efebe3] disabled:opacity-60 disabled:cursor-not-allowed transition-colors cursor-pointer shrink-0"
+                >
+                  Get a license
+                </button>
               </div>
             </form>
           ) : (

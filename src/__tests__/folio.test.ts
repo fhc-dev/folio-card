@@ -1,3 +1,5 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { pickDefaultBlock, scoreBlockForDefault } from '../lib/blockScoring';
 import {
@@ -28,10 +30,17 @@ import {
   LICENSE_PUBLIC_KEY_JWK,
   LICENSE_STORAGE_KEY,
   loadStoredLicenseKey,
-  PURCHASE_URL,
   saveStoredLicenseKey,
   verifyLicenseKey,
 } from '../lib/license';
+import {
+  CHECKOUT_LOAD_ERROR,
+  PADDLE_CLIENT_TOKEN,
+  PADDLE_PRICE_ID,
+  PADDLE_SCRIPT_URL,
+} from '../lib/paddle';
+import { LandingPage } from '../components/LandingPage';
+import { UnlockDialog } from '../components/UnlockDialog';
 import type { EssayBlock, ImportedEssay, PresetId } from '../types/folio';
 
 describe('importer URL & SSRF validation', () => {
@@ -709,7 +718,6 @@ describe('entitlements & offline Studio license verification', () => {
   });
 
   it('ships a valid P-256 public JWK with no private field and rejects malformed keys', async () => {
-    expect(PURCHASE_URL).toBeNull();
     expect(LICENSE_PUBLIC_KEY_JWK).not.toBeNull();
     expect(LICENSE_PUBLIC_KEY_JWK?.kty).toBe('EC');
     expect(LICENSE_PUBLIC_KEY_JWK?.crv).toBe('P-256');
@@ -734,5 +742,37 @@ describe('entitlements & offline Studio license verification', () => {
       valid: false,
       reason: 'invalid',
     });
+  });
+
+  it('renders enabled Get a license buttons for live Paddle checkout on landing and unlock dialog', () => {
+    expect(PADDLE_SCRIPT_URL).toBe('https://cdn.paddle.com/paddle/v2/paddle.js');
+    expect(PADDLE_CLIENT_TOKEN).toBe('live_46cc3914b9a03c2f286377c9f8f');
+    expect(PADDLE_PRICE_ID).toBe('pri_01mamvfhg4wpa9dvdtrk38ehyn');
+    expect(CHECKOUT_LOAD_ERROR).toBe("Checkout couldn't load. Please try again.");
+
+    const landingHtml = renderToStaticMarkup(createElement(LandingPage));
+    const landingBtnMatch = landingHtml.match(
+      /<button[^>]*id="pricing-get-license-btn"[^>]*>([\s\S]*?)<\/button>/
+    );
+    expect(landingBtnMatch).not.toBeNull();
+    expect(landingBtnMatch![0]).not.toMatch(/\sdisabled(=|>|\s)/);
+    expect(landingBtnMatch![1]).toContain('Get a license');
+    expect(landingHtml).not.toContain('Licenses open soon');
+
+    const dialogHtml = renderToStaticMarkup(
+      createElement(UnlockDialog, {
+        isStudio: false,
+        onClose: () => {},
+        onUnlock: async () => ({ ok: false, message: "That key isn't valid." }),
+        onRemoveLicense: () => {},
+      })
+    );
+    const dialogBtnMatch = dialogHtml.match(
+      /<button[^>]*id="unlock-get-license-btn"[^>]*>([\s\S]*?)<\/button>/
+    );
+    expect(dialogBtnMatch).not.toBeNull();
+    expect(dialogBtnMatch![0]).not.toMatch(/\sdisabled(=|>|\s)/);
+    expect(dialogBtnMatch![1]).toContain('Get a license');
+    expect(dialogHtml).not.toContain('Licenses open soon');
   });
 });

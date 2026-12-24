@@ -22,12 +22,6 @@ export const LICENSE_PUBLIC_KEY_JWK: JsonWebKey | null = {
   crv: 'P-256',
 };
 
-/**
- * Set to the hosted checkout URL when licenses open for purchase.
- * Leave null to show "Licenses open soon" across the landing page and unlock dialog.
- */
-export const PURCHASE_URL: string | null = null;
-
 export interface LicensePayload {
   v: 1;
   id: string;

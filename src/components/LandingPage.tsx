@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ArrowRight, Link2 } from 'lucide-react';
-import { PURCHASE_URL } from '../lib/license';
+import { CHECKOUT_LOAD_ERROR, openStudioCheckout } from '../lib/paddle';
 
 interface PresetSpecimen {
   id: string;
@@ -225,6 +225,20 @@ function SpecimenPlate({
 
 export function LandingPage() {
   const [urlValue, setUrlValue] = useState('');
+  const [isOpeningCheckout, setIsOpeningCheckout] = useState(false);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
+
+  const handleGetLicense = async () => {
+    setCheckoutError(null);
+    setIsOpeningCheckout(true);
+    try {
+      await openStudioCheckout();
+    } catch {
+      setCheckoutError(CHECKOUT_LOAD_ERROR);
+    } finally {
+      setIsOpeningCheckout(false);
+    }
+  };
 
   const handleImportSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -718,24 +732,24 @@ export function LandingPage() {
                   ))}
                 </ul>
                 <div className="mt-8">
-                  {PURCHASE_URL ? (
-                    <a
-                      href={PURCHASE_URL}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="h-11 px-5 rounded-[6px] bg-[#1b1a18] text-[#f8f6f2] text-[14px] font-medium inline-flex items-center justify-center gap-2 hover:bg-[#322f2a] transition-colors"
+                  <button
+                    id="pricing-get-license-btn"
+                    type="button"
+                    onClick={handleGetLicense}
+                    disabled={isOpeningCheckout}
+                    className="h-11 px-5 rounded-[6px] bg-[#1b1a18] text-[#f8f6f2] text-[14px] font-medium inline-flex items-center justify-center gap-2 hover:bg-[#322f2a] disabled:opacity-60 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  >
+                    <span>Get a license</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                  {checkoutError && (
+                    <p
+                      id="pricing-checkout-error"
+                      role="alert"
+                      className="mt-2.5 text-[12.5px] text-[#8f3822] leading-snug"
                     >
-                      <span>Get a license</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </a>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled
-                      className="h-11 px-5 rounded-[6px] bg-[#efebe3] border border-[#d6cfc3] text-[#7a7367] text-[14px] font-medium inline-flex items-center justify-center cursor-not-allowed"
-                    >
-                      Licenses open soon
-                    </button>
+                      {checkoutError}
+                    </p>
                   )}
                 </div>
               </div>
