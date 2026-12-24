@@ -95,7 +95,7 @@ export function getDisplayLineHeight(
     if (fontSize >= 36) return 1.24;
     return 1.31;
   }
-  // Editorial display serif (Gambarino)
+  // Editorial display serif (Newsreader)
   if (fontSize >= 72) return 1.06;
   if (fontSize >= 54) return 1.12;
   if (fontSize >= 38) return 1.19;

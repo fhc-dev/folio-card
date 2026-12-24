@@ -53,7 +53,7 @@ export const UnlockDialog: React.FC<UnlockDialogProps> = ({
             <h2
               id="unlock-dialog-title"
               className="text-[22px] leading-tight text-[#1b1a18] flex items-center gap-2"
-              style={{ fontFamily: "'Gambarino', Georgia, serif" }}
+              style={{ fontFamily: "'Newsreader', Georgia, serif" }}
             >
               <Lock className="w-4 h-4 text-[#a34a32] shrink-0" />
               <span>Studio license</span>

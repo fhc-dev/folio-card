@@ -649,9 +649,10 @@ describe('entitlements & offline Studio license verification', () => {
       await verifyLicenseKey(`FOLIO-1.${tamperedPayloadB64}.${signed.sigB64}`, pairA.publicJwk)
     ).toEqual({ valid: false, reason: 'invalid' });
 
-    // 3. Tampered signature
-    const flippedLastChar = signed.sigB64.endsWith('A') ? 'B' : 'A';
-    const tamperedSig = signed.sigB64.slice(0, -1) + flippedLastChar;
+    // 3. Tampered signature (flip a byte inside the 64-byte payload, avoiding trailing base64 padding bits)
+    const flippedChar = signed.sigB64[10] === 'A' ? 'B' : 'A';
+    const tamperedSig =
+      signed.sigB64.slice(0, 10) + flippedChar + signed.sigB64.slice(11);
     expect(
       await verifyLicenseKey(`FOLIO-1.${signed.payloadB64}.${tamperedSig}`, pairA.publicJwk)
     ).toEqual({ valid: false, reason: 'invalid' });

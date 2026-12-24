@@ -288,10 +288,10 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
                           : preset.shortName === 'List'
                             ? 'Numbered & bulleted framework'
                             : preset.shortName === 'Dark'
-                              ? 'Charcoal #121214 · Switzer 500'
+                              ? 'Charcoal #121214 · Geist 500'
                               : preset.shortName === 'Excerpt'
                                 ? 'Literary page & marker highlight'
-                                : 'Cream grain & Gambarino serif'}
+                                : 'Cream grain & Newsreader serif'}
                     </p>
                   </div>
                 </button>

@@ -14,21 +14,21 @@ interface PresetSpecimen {
 }
 
 const HERO_DEMO = {
-  publication: 'Experimental History',
-  essayTitle: 'The Strangest Idea in the World',
+  publication: 'Commonplace Dispatch',
+  essayTitle: 'Notes on Building Things That Hold Up',
   pickedParagraph:
-    'A few years ago, I got obsessed with a question: why did it take humans 300,000 years to invent the toilet?',
+    'The best software feels less like a cockpit and more like a well-lit room with a single good chair and a quiet table.',
   followingParagraph:
-    'By which I mean, why did it take so long to discover and invent everything that we’ve discovered and invented? How does low-hanging fruit go unpicked for centuries? (For example, the first randomized-controlled trial wasn’t run until 1948. That idea is younger than my grandparents.) Come to think of it, how does anyone discover anything? And why does the data suggest that we’re getting worse at discovering things today—that more time, money, and people go in, but fewer breakthroughs come out?',
+    'When you strip away the urgency of growth dashboards, most creative tools share one stubborn problem: they shout louder than the work sitting inside them. Writers do not need confetti. They need daylight, paper grain, and edges that know when to disappear.',
   card16x9: {
-    src: '/landing/hero-card-warm-16x9.webp',
-    alt: 'Photo + Cover Palette 16:9 card showing the cover and exact picked paragraph from The Strangest Idea in the World by Adam Mastroianni',
+    src: '/landing/hero-photo-sample-16x9.webp',
+    alt: 'Photo + Cover Palette 16:9 card showing the cover and exact picked pull quote with highlighted phrase from Notes on Building Things That Hold Up at Commonplace Dispatch by Hannah Lindqvist',
     width: 2400,
     height: 1350,
   },
   card1x1: {
-    src: '/landing/hero-card-warm-1x1.webp',
-    alt: 'Photo + Cover Palette 1:1 card showing the cover and exact picked paragraph from The Strangest Idea in the World by Adam Mastroianni',
+    src: '/landing/hero-photo-sample-1x1.webp',
+    alt: 'Photo + Cover Palette 1:1 card showing the cover and exact picked pull quote with highlighted phrase from Notes on Building Things That Hold Up at Commonplace Dispatch by Hannah Lindqvist',
     width: 2160,
     height: 2160,
   },
@@ -44,9 +44,9 @@ const PRESET_SPECIMENS: Record<string, PresetSpecimen> = {
     id: 'photo-palette',
     name: 'Photo + Cover Palette',
     ratio: '16:9',
-    source: 'Experimental History',
-    src: '/landing/photo-strange-16x9.webp',
-    alt: 'Photo + Cover Palette 16:9 card showing a quote and cover from The Strangest Idea in the World by Adam Mastroianni',
+    source: 'Commonplace Dispatch',
+    src: '/landing/gallery-photo-sample-16x9.webp',
+    alt: 'Photo + Cover Palette 16:9 card showing the cover and pull quote from Notes on Building Things That Hold Up by Hannah Lindqvist at Commonplace Dispatch',
     width: 1200,
     height: 675,
   },
@@ -54,9 +54,9 @@ const PRESET_SPECIMENS: Record<string, PresetSpecimen> = {
     id: 'editorial-paper',
     name: 'Editorial Paper',
     ratio: '1:1',
-    source: 'Noahpinion',
-    src: '/landing/editorial-paper-rabbits-floor-1x1.webp',
-    alt: 'Editorial Paper 1:1 card showing a full-frame passage about spending floor time with rabbits from How to Take Care of Rabbits by Noah Smith',
+    source: 'Commonplace Dispatch',
+    src: '/landing/gallery-editorial-paper-sample-1x1.webp',
+    alt: 'Editorial Paper 1:1 card showing a paragraph about craft and restraint from Notes on Building Things That Hold Up by Hannah Lindqvist at Commonplace Dispatch',
     width: 1080,
     height: 1080,
   },
@@ -64,9 +64,9 @@ const PRESET_SPECIMENS: Record<string, PresetSpecimen> = {
     id: 'book-excerpt',
     name: 'Highlighted Book Excerpt',
     ratio: '4:5',
-    source: 'Experimental History',
-    src: '/landing/book-excerpt-strange-4x5.webp',
-    alt: 'Highlighted Book Excerpt 4:5 card with highlighted phrase from The Strangest Idea in the World',
+    source: 'Commonplace Dispatch',
+    src: '/landing/gallery-book-excerpt-sample-4x5.webp',
+    alt: 'Highlighted Book Excerpt 4:5 card showing the pull quote with highlighted phrase from Notes on Building Things That Hold Up by Hannah Lindqvist at Commonplace Dispatch',
     width: 1000,
     height: 1250,
   },
@@ -74,9 +74,9 @@ const PRESET_SPECIMENS: Record<string, PresetSpecimen> = {
     id: 'dark-tech-minimal',
     name: 'Dark Tech Minimal',
     ratio: '1:1',
-    source: 'Experimental History',
-    src: '/landing/dark-goat-1x1.webp',
-    alt: 'Dark Tech Minimal 1:1 card with highlighted word from We Need More Goat Sacrifices',
+    source: 'Commonplace Dispatch',
+    src: '/landing/gallery-dark-sample-1x1.webp',
+    alt: 'Dark Tech Minimal 1:1 card showing the opening paragraph from Notes on Building Things That Hold Up by Hannah Lindqvist at Commonplace Dispatch',
     width: 1080,
     height: 1080,
   },
@@ -84,9 +84,9 @@ const PRESET_SPECIMENS: Record<string, PresetSpecimen> = {
     id: 'list-framework',
     name: 'List / Framework Card',
     ratio: '4:5',
-    source: 'Astral Codex Ten',
-    src: '/landing/list-metaphors-4x5.webp',
-    alt: 'List / Framework 4:5 card showing three numbered points from Questionable Metaphors by Scott Alexander',
+    source: 'Commonplace Dispatch',
+    src: '/landing/gallery-list-sample-4x5.webp',
+    alt: 'List / Framework 4:5 card showing four numbered points from Notes on Building Things That Hold Up by Hannah Lindqvist at Commonplace Dispatch',
     width: 1000,
     height: 1250,
   },
@@ -100,7 +100,7 @@ const HOW_IT_WORKS_STEPS = [
       'Drop in a Substack essay, Note, Ghost post, or blog URL. For drafts or paid posts, switch to Paste Text.',
     visual: {
       src: '/landing/step-01-import.webp',
-      alt: 'Folio Card studio URL field with a Substack article link and Import, Sample, and Paste controls',
+      alt: 'Folio Card studio URL field with an example essay link and Import, Sample, and Paste controls',
       width: 640,
       height: 141,
     },
@@ -180,7 +180,7 @@ function BrandMark() {
       </span>
       <span
         className="text-[19px] leading-none text-[#1b1a18] tracking-[-0.02em]"
-        style={{ fontFamily: "'Gambarino', Georgia, serif" }}
+        style={{ fontFamily: "'Newsreader', Georgia, serif" }}
       >
         Folio Card
       </span>
@@ -298,7 +298,7 @@ export function LandingPage() {
               <div className="min-w-0">
                 <h1
                   className="text-[37px] sm:text-[52px] lg:text-[54px] xl:text-[62px] font-normal leading-[1.03] tracking-[-0.025em] text-[#1b1a18]"
-                  style={{ fontFamily: "'Gambarino', 'Boska', Georgia, serif" }}
+                  style={{ fontFamily: "'Newsreader', Georgia, serif" }}
                 >
                   The sentences you pick
                   <br />
@@ -371,7 +371,7 @@ export function LandingPage() {
                     </span>
                     <span
                       className="italic text-[17px] xl:text-[18.5px] leading-[1.2] text-[#1b1a18]"
-                      style={{ fontFamily: "'Boska', 'Gambarino', Georgia, serif" }}
+                      style={{ fontFamily: "'Newsreader', Georgia, serif" }}
                     >
                       {HERO_DEMO.essayTitle}
                     </span>
@@ -379,7 +379,7 @@ export function LandingPage() {
 
                   <p
                     className="mt-3.5 xl:mt-4 text-[18.5px] xl:text-[21px] leading-[1.42] text-[#1b1a18]"
-                    style={{ fontFamily: "'Boska', 'Gambarino', Georgia, serif" }}
+                    style={{ fontFamily: "'Newsreader', Georgia, serif" }}
                   >
                     <span
                       className="px-[0.14em] py-[0.08em] -mx-[0.14em] rounded-[2px]"
@@ -397,7 +397,7 @@ export function LandingPage() {
 
                   <p
                     className="mt-3.5 xl:mt-4 text-[18.5px] xl:text-[21px] leading-[1.62] text-[#6f695f]"
-                    style={{ fontFamily: "'Boska', 'Gambarino', Georgia, serif" }}
+                    style={{ fontFamily: "'Newsreader', Georgia, serif" }}
                   >
                     {HERO_DEMO.followingParagraph}
                   </p>
@@ -457,13 +457,13 @@ export function LandingPage() {
               </p>
               <p
                 className="mt-1 italic text-[17px] sm:text-[19px] leading-[1.2] text-[#1b1a18]"
-                style={{ fontFamily: "'Boska', 'Gambarino', Georgia, serif" }}
+                style={{ fontFamily: "'Newsreader', Georgia, serif" }}
               >
                 {HERO_DEMO.essayTitle}
               </p>
               <p
                 className="mt-2.5 sm:mt-3 text-[15.5px] sm:text-[18.5px] leading-[1.46] text-[#1b1a18] max-w-[60ch]"
-                style={{ fontFamily: "'Gambarino', 'Boska', Georgia, serif", textWrap: 'pretty' }}
+                style={{ fontFamily: "'Newsreader', Georgia, serif", textWrap: 'pretty' }}
               >
                 <span
                   className="px-[0.12em] py-[0.08em] -mx-[0.12em] rounded-[2px]"
@@ -506,7 +506,7 @@ export function LandingPage() {
                 </p>
                 <h2
                   className="mt-3 text-[34px] sm:text-[40px] font-normal leading-[1.08] tracking-[-0.02em] text-[#1b1a18]"
-                  style={{ fontFamily: "'Gambarino', 'Boska', Georgia, serif" }}
+                  style={{ fontFamily: "'Newsreader', Georgia, serif" }}
                 >
                   From essay to card in three steps.
                 </h2>
@@ -567,7 +567,7 @@ export function LandingPage() {
                 </p>
                 <h2
                   className="mt-3 text-[34px] sm:text-[42px] font-normal leading-[1.06] tracking-[-0.02em] text-[#1b1a18]"
-                  style={{ fontFamily: "'Gambarino', 'Boska', Georgia, serif" }}
+                  style={{ fontFamily: "'Newsreader', Georgia, serif" }}
                 >
                   Built for essays, excerpts, and lists.
                 </h2>
@@ -614,7 +614,7 @@ export function LandingPage() {
                 </p>
                 <h2
                   className="mt-3 text-[34px] sm:text-[42px] font-normal leading-[1.06] tracking-[-0.02em] text-[#1b1a18]"
-                  style={{ fontFamily: "'Gambarino', 'Boska', Georgia, serif" }}
+                  style={{ fontFamily: "'Newsreader', Georgia, serif" }}
                 >
                   Pay once. Keep the studio.
                 </h2>
@@ -631,13 +631,13 @@ export function LandingPage() {
                 <div className="flex items-baseline justify-between gap-4">
                   <h3
                     className="text-[24px] font-normal tracking-[-0.015em] text-[#1b1a18]"
-                    style={{ fontFamily: "'Gambarino', 'Boska', Georgia, serif" }}
+                    style={{ fontFamily: "'Newsreader', Georgia, serif" }}
                   >
                     Free
                   </h3>
                   <span
                     className="text-[36px] leading-none tracking-[-0.025em] text-[#1b1a18] tabular-nums"
-                    style={{ fontFamily: "'Gambarino', 'Boska', Georgia, serif" }}
+                    style={{ fontFamily: "'Newsreader', Georgia, serif" }}
                   >
                     $0
                   </span>
@@ -678,14 +678,14 @@ export function LandingPage() {
                 <div className="flex items-baseline justify-between gap-4">
                   <h3
                     className="text-[24px] font-normal tracking-[-0.015em] text-[#1b1a18]"
-                    style={{ fontFamily: "'Gambarino', 'Boska', Georgia, serif" }}
+                    style={{ fontFamily: "'Newsreader', Georgia, serif" }}
                   >
                     Studio license
                   </h3>
                   <div className="flex items-baseline gap-2 shrink-0">
                     <span
                       className="text-[36px] leading-none tracking-[-0.025em] text-[#1b1a18] tabular-nums"
-                      style={{ fontFamily: "'Gambarino', 'Boska', Georgia, serif" }}
+                      style={{ fontFamily: "'Newsreader', Georgia, serif" }}
                     >
                       $49
                     </span>
@@ -771,7 +771,7 @@ export function LandingPage() {
                   </span>
                   <p
                     className="text-[22px] sm:text-[26px] leading-[1.28] tracking-[-0.015em] text-[#1b1a18]"
-                    style={{ fontFamily: "'Gambarino', 'Boska', Georgia, serif" }}
+                    style={{ fontFamily: "'Newsreader', Georgia, serif" }}
                   >
                     {item.statement}
                   </p>
@@ -787,7 +787,7 @@ export function LandingPage() {
             <div>
               <h2
                 className="text-[36px] sm:text-[46px] font-normal leading-[1.06] tracking-[-0.022em] text-[#1b1a18] max-w-[18ch]"
-                style={{ fontFamily: "'Gambarino', 'Boska', Georgia, serif" }}
+                style={{ fontFamily: "'Newsreader', Georgia, serif" }}
               >
                 Paste your essay link and pick the lines.
               </h2>
@@ -808,7 +808,7 @@ export function LandingPage() {
         <div className="max-w-[1220px] mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-4">
           <span
             className="text-[16px] text-[#1b1a18] tracking-[-0.015em]"
-            style={{ fontFamily: "'Gambarino', Georgia, serif" }}
+            style={{ fontFamily: "'Newsreader', Georgia, serif" }}
           >
             Folio Card
           </span>

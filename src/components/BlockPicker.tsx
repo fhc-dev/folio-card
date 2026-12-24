@@ -270,7 +270,7 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
               }`}
               style={
                 block.type === 'quote'
-                  ? { fontFamily: "'Boska', Georgia, serif", fontSize: '14px' }
+                  ? { fontFamily: "'Newsreader', Georgia, serif", fontSize: '14px' }
                   : undefined
               }
             >
@@ -362,7 +362,7 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
         {essay.title ? (
           <h2
             className="mt-1.5 text-[18px] leading-[1.2] text-[#1b1a18] line-clamp-2"
-            style={{ fontFamily: "'Gambarino', Georgia, serif" }}
+            style={{ fontFamily: "'Newsreader', Georgia, serif" }}
           >
             {essay.title}
           </h2>

@@ -831,7 +831,7 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
           </div>
         )}
 
-        {/* Hero Switzer 500 statement */}
+        {/* Hero Geist 500 statement */}
         <div
           ref={bodySlotRef}
           style={{

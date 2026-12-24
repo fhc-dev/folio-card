@@ -59,7 +59,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <div className="flex items-baseline gap-2">
             <h1
               className="text-[19px] leading-none text-[#1b1a18] tracking-[-0.02em]"
-              style={{ fontFamily: "'Gambarino', Georgia, serif" }}
+              style={{ fontFamily: "'Newsreader', Georgia, serif" }}
             >
               Folio Card
             </h1>
