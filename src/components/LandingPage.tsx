@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ArrowRight, Link2 } from 'lucide-react';
+import { PURCHASE_URL } from '../lib/license';
 
 interface PresetSpecimen {
   id: string;
@@ -145,6 +146,24 @@ const PRINCIPLES = [
   },
 ];
 
+const FREE_TIER_ITEMS = [
+  'Substack URL import and paste mode',
+  'Editorial Paper, Dark Tech Minimal, and List / Framework',
+  '1:1, 16:9, and 4:5 ratios',
+  'Word-level hand-drawn highlights',
+  'Combine passages and toggle card details',
+  '2x PNG export and copy image',
+];
+
+const STUDIO_TIER_ITEMS = [
+  'Everything in Free',
+  'Highlighted Book Excerpt preset export',
+  'Photo + Cover Palette export, with photo upload',
+  'Brand kit for name, handle, publication, and accent',
+  'Remembered studio defaults across sessions',
+  'Export all 3 sizes and card sets as a zip',
+];
+
 function BrandMark() {
   return (
     <span className="flex items-center gap-2.5 shrink-0">
@@ -242,13 +261,21 @@ export function LandingPage() {
           <a href="/" className="focus:outline-none focus-visible:ring-2 focus-visible:ring-[#a34a32] rounded-sm">
             <BrandMark />
           </a>
-          <a
-            href="/app"
-            className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#1b1a18] hover:text-[#a34a32] transition-colors shrink-0"
-          >
-            <span>Open studio</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </a>
+          <div className="flex items-center gap-5 shrink-0">
+            <a
+              href="/#pricing"
+              className="text-[13px] font-medium text-[#5c574f] hover:text-[#1b1a18] transition-colors shrink-0"
+            >
+              Pricing
+            </a>
+            <a
+              href="/app"
+              className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#1b1a18] hover:text-[#a34a32] transition-colors shrink-0"
+            >
+              <span>Open studio</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </a>
+          </div>
         </div>
       </header>
 
@@ -571,6 +598,153 @@ export function LandingPage() {
                 className="md:col-span-4 md:mt-4"
               />
             </div>
+          </div>
+        </section>
+
+        {/* Pricing */}
+        <section id="pricing" className="bg-[#f8f6f2] border-b border-[#dfd9cf]">
+          <div className="max-w-[1220px] mx-auto px-5 sm:px-8 py-16 sm:py-22">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-10 border-b border-[#dfd9cf]">
+              <div>
+                <p
+                  className="text-[11px] uppercase tracking-[0.1em] text-[#7a746a]"
+                  style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}
+                >
+                  Pricing
+                </p>
+                <h2
+                  className="mt-3 text-[34px] sm:text-[42px] font-normal leading-[1.06] tracking-[-0.02em] text-[#1b1a18]"
+                  style={{ fontFamily: "'Gambarino', 'Boska', Georgia, serif" }}
+                >
+                  Pay once. Keep the studio.
+                </h2>
+              </div>
+              <p className="text-[14.5px] leading-[1.58] text-[#5c574f] max-w-[40ch]">
+                No subscription and no watermark. Every card you export is yours to post under your
+                own name.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 border-b border-[#dfd9cf]">
+              {/* Free column */}
+              <div className="py-10 md:pr-12 border-b md:border-b-0 md:border-r border-[#dfd9cf] flex flex-col">
+                <div className="flex items-baseline justify-between gap-4">
+                  <h3
+                    className="text-[24px] font-normal tracking-[-0.015em] text-[#1b1a18]"
+                    style={{ fontFamily: "'Gambarino', 'Boska', Georgia, serif" }}
+                  >
+                    Free
+                  </h3>
+                  <span
+                    className="text-[36px] leading-none tracking-[-0.025em] text-[#1b1a18] tabular-nums"
+                    style={{ fontFamily: "'Gambarino', 'Boska', Georgia, serif" }}
+                  >
+                    $0
+                  </span>
+                </div>
+                <p className="mt-2.5 text-[14.5px] leading-[1.55] text-[#5c574f]">
+                  Everything you need to make one good card.
+                </p>
+                <ul className="mt-6 pt-5 border-t border-[#e5dfd5] space-y-2.5 flex-1">
+                  {FREE_TIER_ITEMS.map((item) => (
+                    <li
+                      key={item}
+                      className="flex items-baseline gap-3 text-[14.5px] leading-[1.5] text-[#2f2c27]"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="text-[#8a8275] text-[12px] shrink-0"
+                        style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}
+                      >
+                        —
+                      </span>
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-8">
+                  <a
+                    href="/app"
+                    className="h-11 px-5 rounded-[6px] border border-[#cfc7b9] text-[#1b1a18] text-[14px] font-medium inline-flex items-center justify-center gap-2 hover:bg-[#efebe3] transition-colors"
+                  >
+                    <span>Open the studio</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </a>
+                </div>
+              </div>
+
+              {/* Studio license column */}
+              <div className="py-10 md:pl-12 flex flex-col">
+                <div className="flex items-baseline justify-between gap-4">
+                  <h3
+                    className="text-[24px] font-normal tracking-[-0.015em] text-[#1b1a18]"
+                    style={{ fontFamily: "'Gambarino', 'Boska', Georgia, serif" }}
+                  >
+                    Studio license
+                  </h3>
+                  <div className="flex items-baseline gap-2 shrink-0">
+                    <span
+                      className="text-[36px] leading-none tracking-[-0.025em] text-[#1b1a18] tabular-nums"
+                      style={{ fontFamily: "'Gambarino', 'Boska', Georgia, serif" }}
+                    >
+                      $49
+                    </span>
+                    <span
+                      className="text-[11px] uppercase tracking-[0.06em] text-[#a34a32]"
+                      style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}
+                    >
+                      launch price
+                    </span>
+                  </div>
+                </div>
+                <p className="mt-2.5 text-[14.5px] leading-[1.55] text-[#5c574f]">
+                  One payment. No renewal.
+                </p>
+                <ul className="mt-6 pt-5 border-t border-[#e5dfd5] space-y-2.5 flex-1">
+                  {STUDIO_TIER_ITEMS.map((item) => (
+                    <li
+                      key={item}
+                      className="flex items-baseline gap-3 text-[14.5px] leading-[1.5] text-[#2f2c27]"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="text-[#a34a32] text-[12px] shrink-0"
+                        style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}
+                      >
+                        —
+                      </span>
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-8">
+                  {PURCHASE_URL ? (
+                    <a
+                      href={PURCHASE_URL}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="h-11 px-5 rounded-[6px] bg-[#1b1a18] text-[#f8f6f2] text-[14px] font-medium inline-flex items-center justify-center gap-2 hover:bg-[#322f2a] transition-colors"
+                    >
+                      <span>Get a license</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled
+                      className="h-11 px-5 rounded-[6px] bg-[#efebe3] border border-[#d6cfc3] text-[#7a7367] text-[14px] font-medium inline-flex items-center justify-center cursor-not-allowed"
+                    >
+                      Licenses open soon
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <p className="mt-6 text-[13px] leading-[1.55] text-[#6d675d]">
+              Your license key lives in your browser. Folio Card has no accounts and keeps nothing
+              on a server.
+            </p>
           </div>
         </section>
 

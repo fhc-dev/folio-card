@@ -8,6 +8,7 @@ interface TopBarProps {
   onTrySample: () => void;
   isImporting: boolean;
   isSampleLoaded: boolean;
+  isStudio: boolean;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -17,6 +18,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onTrySample,
   isImporting,
   isSampleLoaded,
+  isStudio,
 }) => {
   const [urlValue, setUrlValue] = useState('');
 
@@ -61,12 +63,22 @@ export const TopBar: React.FC<TopBarProps> = ({
             >
               Folio Card
             </h1>
-            <span
-              className="text-[10px] tracking-[0.06em] uppercase text-[#8a8377]"
-              style={{ fontFamily: "'JetBrains Mono', monospace" }}
-            >
-              v0.1
-            </span>
+            {isStudio ? (
+              <span
+                id="topbar-studio-label"
+                className="text-[10px] tracking-[0.06em] uppercase text-[#a34a32]"
+                style={{ fontFamily: "'JetBrains Mono', monospace" }}
+              >
+                Studio
+              </span>
+            ) : (
+              <span
+                className="text-[10px] tracking-[0.06em] uppercase text-[#8a8377]"
+                style={{ fontFamily: "'JetBrains Mono', monospace" }}
+              >
+                v0.1
+              </span>
+            )}
           </div>
         </div>
 

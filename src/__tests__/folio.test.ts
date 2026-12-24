@@ -22,7 +22,15 @@ import {
 } from '../lib/studioStorage';
 import { parsePastedWriting } from '../lib/textParser';
 import { getAutoFitBounds } from '../lib/typography';
-import type { EssayBlock, ImportedEssay } from '../types/folio';
+import { canExportPreset, isStudioPreset, STUDIO_PRESET_IDS } from '../lib/entitlements';
+import {
+  clearStoredLicenseKey,
+  LICENSE_STORAGE_KEY,
+  loadStoredLicenseKey,
+  saveStoredLicenseKey,
+  verifyLicenseKey,
+} from '../lib/license';
+import type { EssayBlock, ImportedEssay, PresetId } from '../types/folio';
 
 describe('importer URL & SSRF validation', () => {
   it('blocks loopback, private RFC1918, link-local, and local hostnames', () => {
@@ -562,5 +570,138 @@ describe('remembered studio preferences & batch filenames', () => {
     expect(resolveEffectivePresetId('dark-tech-minimal', true)).toBe('dark-tech-minimal');
     expect(resolveEffectivePresetId('photo-palette', false)).toBe('photo-palette');
     expect(resolveEffectivePresetId('book-excerpt', true)).toBe('book-excerpt');
+  });
+});
+
+function bytesToBase64Url(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+async function generateTestKeyPair() {
+  const pair = await crypto.subtle.generateKey(
+    { name: 'ECDSA', namedCurve: 'P-256' },
+    true,
+    ['sign', 'verify']
+  );
+  const publicJwk = await crypto.subtle.exportKey('jwk', pair.publicKey);
+  return { privateKey: pair.privateKey, publicJwk };
+}
+
+async function signTestPayload(
+  privateKey: CryptoKey,
+  payload: Record<string, unknown>
+): Promise<{ key: string; payloadB64: string; sigB64: string }> {
+  const payloadBytes = new TextEncoder().encode(JSON.stringify(payload));
+  const payloadB64 = bytesToBase64Url(payloadBytes);
+  const signingInput = new TextEncoder().encode(`FOLIO-1.${payloadB64}`);
+  const sigBuf = await crypto.subtle.sign(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    privateKey,
+    signingInput
+  );
+  const sigB64 = bytesToBase64Url(new Uint8Array(sigBuf));
+  return { key: `FOLIO-1.${payloadB64}.${sigB64}`, payloadB64, sigB64 };
+}
+
+describe('entitlements & offline Studio license verification', () => {
+  const allPresets: PresetId[] = [
+    'editorial-paper',
+    'book-excerpt',
+    'dark-tech-minimal',
+    'photo-palette',
+    'list-framework',
+  ];
+
+  it('gates only Book Excerpt and Photo + Cover Palette exports in free mode', () => {
+    expect([...STUDIO_PRESET_IDS]).toEqual(['book-excerpt', 'photo-palette']);
+
+    for (const id of allPresets) {
+      expect(canExportPreset(id, true), `Studio should export ${id}`).toBe(true);
+      expect(canExportPreset(id, false), `Free export rule for ${id}`).toBe(!isStudioPreset(id));
+    }
+
+    expect(canExportPreset('editorial-paper', false)).toBe(true);
+    expect(canExportPreset('dark-tech-minimal', false)).toBe(true);
+    expect(canExportPreset('list-framework', false)).toBe(true);
+    expect(canExportPreset('book-excerpt', false)).toBe(false);
+    expect(canExportPreset('photo-palette', false)).toBe(false);
+  });
+
+  it('verifies valid ECDSA P-256 keys and rejects tampered, wrong-key, malformed, and unavailable keys', async () => {
+    const pairA = await generateTestKeyPair();
+    const pairB = await generateTestKeyPair();
+    const payload = { v: 1, id: 'test-license-001', plan: 'studio', iat: '2026-12-24' };
+    const signed = await signTestPayload(pairA.privateKey, payload);
+
+    // 1. Valid key
+    const ok = await verifyLicenseKey(signed.key, pairA.publicJwk);
+    expect(ok).toEqual({ valid: true, payload });
+
+    // 2. Tampered payload
+    const tamperedPayloadB64 = bytesToBase64Url(
+      new TextEncoder().encode(JSON.stringify({ ...payload, id: 'test-license-999' }))
+    );
+    expect(
+      await verifyLicenseKey(`FOLIO-1.${tamperedPayloadB64}.${signed.sigB64}`, pairA.publicJwk)
+    ).toEqual({ valid: false, reason: 'invalid' });
+
+    // 3. Tampered signature
+    const flippedLastChar = signed.sigB64.endsWith('A') ? 'B' : 'A';
+    const tamperedSig = signed.sigB64.slice(0, -1) + flippedLastChar;
+    expect(
+      await verifyLicenseKey(`FOLIO-1.${signed.payloadB64}.${tamperedSig}`, pairA.publicJwk)
+    ).toEqual({ valid: false, reason: 'invalid' });
+
+    // 4. Wrong public key
+    expect(await verifyLicenseKey(signed.key, pairB.publicJwk)).toEqual({
+      valid: false,
+      reason: 'invalid',
+    });
+
+    // 5. Malformed string
+    expect(await verifyLicenseKey('not-a-license-key', pairA.publicJwk)).toEqual({
+      valid: false,
+      reason: 'invalid',
+    });
+    expect(await verifyLicenseKey('FOLIO-2.abc.def', pairA.publicJwk)).toEqual({
+      valid: false,
+      reason: 'invalid',
+    });
+
+    // 6. Null public key
+    expect(await verifyLicenseKey(signed.key, null)).toEqual({
+      valid: false,
+      reason: 'unavailable',
+    });
+  });
+
+  it('safely loads, saves, and clears stored license keys without throwing', () => {
+    const mem = createMemoryStorage();
+    expect(loadStoredLicenseKey(mem)).toBeNull();
+    expect(saveStoredLicenseKey('  FOLIO-1.abc.def  ', mem)).toBe(true);
+    expect(mem.getItem(LICENSE_STORAGE_KEY)).toBe('FOLIO-1.abc.def');
+    expect(loadStoredLicenseKey(mem)).toBe('FOLIO-1.abc.def');
+    expect(clearStoredLicenseKey(mem)).toBe(true);
+    expect(loadStoredLicenseKey(mem)).toBeNull();
+
+    const throwingStorage = {
+      ...createMemoryStorage(),
+      getItem: () => {
+        throw new Error('SecurityError');
+      },
+      setItem: () => {
+        throw new Error('SecurityError');
+      },
+      removeItem: () => {
+        throw new Error('SecurityError');
+      },
+    } as Storage;
+    expect(loadStoredLicenseKey(throwingStorage)).toBeNull();
+    expect(saveStoredLicenseKey('FOLIO-1.abc.def', throwingStorage)).toBe(false);
+    expect(clearStoredLicenseKey(throwingStorage)).toBe(false);
   });
 });

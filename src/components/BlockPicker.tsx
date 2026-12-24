@@ -10,6 +10,7 @@ import {
   Layers,
   ListOrdered,
   Loader2,
+  Lock,
   Plus,
   Quote,
 } from 'lucide-react';
@@ -32,6 +33,7 @@ interface BlockPickerProps {
   isBatchExporting: boolean;
   batchProgressLabel?: string | null;
   batchExportKind?: 'all-sizes' | 'card-set' | null;
+  isStudio: boolean;
   importError?: string | null;
 }
 
@@ -53,6 +55,7 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
   isBatchExporting,
   batchProgressLabel,
   batchExportKind,
+  isStudio,
   importError,
 }) => {
   const [filter, setFilter] = useState<FilterTab>('all');
@@ -451,7 +454,11 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
                   </>
                 ) : (
                   <>
-                    <Layers className="w-3.5 h-3.5" />
+                    {isStudio ? (
+                      <Layers className="w-3.5 h-3.5" />
+                    ) : (
+                      <Lock className="w-3.5 h-3.5" />
+                    )}
                     <span>Export set ({exportableCount}) (.zip)</span>
                   </>
                 )}
