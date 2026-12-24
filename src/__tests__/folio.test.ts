@@ -631,8 +631,13 @@ describe('entitlements & offline Studio license verification', () => {
     'list-framework',
   ];
 
-  it('gates only Book Excerpt and Photo + Cover Palette exports in free mode', () => {
-    expect([...STUDIO_PRESET_IDS]).toEqual(['book-excerpt', 'photo-palette']);
+  it('gates all presets except Editorial Paper for export in free mode', () => {
+    expect([...STUDIO_PRESET_IDS]).toEqual([
+      'book-excerpt',
+      'photo-palette',
+      'dark-tech-minimal',
+      'list-framework',
+    ]);
 
     for (const id of allPresets) {
       expect(canExportPreset(id, true), `Studio should export ${id}`).toBe(true);
@@ -640,8 +645,8 @@ describe('entitlements & offline Studio license verification', () => {
     }
 
     expect(canExportPreset('editorial-paper', false)).toBe(true);
-    expect(canExportPreset('dark-tech-minimal', false)).toBe(true);
-    expect(canExportPreset('list-framework', false)).toBe(true);
+    expect(canExportPreset('dark-tech-minimal', false)).toBe(false);
+    expect(canExportPreset('list-framework', false)).toBe(false);
     expect(canExportPreset('book-excerpt', false)).toBe(false);
     expect(canExportPreset('photo-palette', false)).toBe(false);
   });

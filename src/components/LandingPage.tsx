@@ -151,7 +151,7 @@ const PRINCIPLES = [
 
 const FREE_TIER_ITEMS = [
   'Substack URL import and paste mode',
-  'Editorial Paper, Dark Tech Minimal, and List / Framework',
+  'Editorial Paper preset (full 2160px PNG, no watermark)',
   '1:1, 16:9, and 4:5 ratios',
   'Word-level hand-drawn highlights',
   'Combine passages and toggle card details',
@@ -160,8 +160,7 @@ const FREE_TIER_ITEMS = [
 
 const STUDIO_TIER_ITEMS = [
   'Everything in Free',
-  'Highlighted Book Excerpt preset export',
-  'Photo + Cover Palette export, with photo upload',
+  'All 5 presets (Photo + Cover Palette, Book Excerpt, Dark Tech Minimal, List / Framework)',
   'Brand kit for name, handle, publication, and accent',
   'Remembers your preferred size and style defaults',
   'Export all 3 sizes and card sets as a zip',

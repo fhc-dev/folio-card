@@ -1,6 +1,11 @@
 import type { PresetId } from '../types/folio';
 
-export const STUDIO_PRESET_IDS: readonly PresetId[] = ['book-excerpt', 'photo-palette'];
+export const STUDIO_PRESET_IDS: readonly PresetId[] = [
+  'book-excerpt',
+  'photo-palette',
+  'dark-tech-minimal',
+  'list-framework',
+];
 
 export function isStudioPreset(id: PresetId): boolean {
   return (STUDIO_PRESET_IDS as readonly string[]).includes(id);

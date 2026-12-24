@@ -193,8 +193,8 @@ export const UnlockDialog: React.FC<UnlockDialogProps> = ({
             ) : (
               <div className="space-y-3 pt-1">
                 <p className="text-[13.5px] leading-[1.58] text-[#4c473f]">
-                  One payment, no subscription. Unlocks the Book Excerpt and Photo presets, the
-                  brand kit, remembered defaults, all-sizes export, and card-set export.
+                  One payment, no subscription. Unlocks all 5 editorial presets, the brand kit,
+                  remembered defaults, all-sizes export, and card-set export.
                 </p>
                 <div className="px-3 py-2.5 rounded-md bg-[#f4efe6] border border-[#d8d0c2] text-[13px] text-[#2f2c27]">
                   Studio is active in this browser.
