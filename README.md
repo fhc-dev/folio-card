@@ -13,7 +13,7 @@ Studio license keys are verified offline in the browser with ECDSA P-256 / SHA-2
 
    This writes `license-private.jwk` (gitignored — back it up safely and never commit it) and `license-public.jwk`, and prints the public JWK.
 
-2. Paste the printed public JWK into `LICENSE_PUBLIC_KEY_JWK` in `src/lib/license.ts`, and set `PURCHASE_URL` once checkout is live.
+2. Paste the printed public JWK into `LICENSE_PUBLIC_KEY_JWK` in `src/lib/license.ts`.
 
 3. Issue a Studio license key:
 
