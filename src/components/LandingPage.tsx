@@ -20,22 +20,22 @@ const HERO_DEMO = {
   followingParagraph:
     'By which I mean, why did it take so long to discover and invent everything that we’ve discovered and invented? How does low-hanging fruit go unpicked for centuries? (For example, the first randomized-controlled trial wasn’t run until 1948. That idea is younger than my grandparents.) Come to think of it, how does anyone discover anything? And why does the data suggest that we’re getting worse at discovering things today—that more time, money, and people go in, but fewer breakthroughs come out?',
   card16x9: {
-    src: '/landing/photo-strange-16x9.webp',
+    src: '/landing/hero-card-warm-16x9.webp',
     alt: 'Photo + Cover Palette 16:9 card showing the cover and exact picked paragraph from The Strangest Idea in the World by Adam Mastroianni',
-    width: 1200,
-    height: 675,
+    width: 1024,
+    height: 576,
   },
   card1x1: {
-    src: '/landing/hero-photo-strange-1x1.webp',
+    src: '/landing/hero-card-warm-1x1.webp',
     alt: 'Photo + Cover Palette 1:1 card showing the cover and exact picked paragraph from The Strangest Idea in the World by Adam Mastroianni',
-    width: 1080,
-    height: 1080,
+    width: 1024,
+    height: 1024,
   },
 };
 
 // Deterministic rough hand-drawn deeper-ochre (#CC9433) highlighter stroke rendered inline
 const OCHRE_ROUGH_HIGHLIGHT = `url("data:image/svg+xml,${encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 40" preserveAspectRatio="none"><path d="M1.8 4.8 Q 60 2.0, 120 4.2 T 238.2 3.6 L 239.1 35.8 Q 178 38.0, 118 35.9 T 1.1 36.6 Z" fill="#CC9433" fill-opacity="0.62"/><path d="M0.6 7.8 Q 82 5.2, 162 7.2 T 239.4 6.4 L 237.8 34.4 Q 160 36.2, 86 34.0 T 2.0 35.0 Z" fill="#CC9433" fill-opacity="0.28"/></svg>'
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 40" preserveAspectRatio="none"><path d="M1.8 4.8 Q 60 2.0, 120 4.2 T 238.2 3.6 L 239.1 35.8 Q 178 38.0, 118 35.9 T 1.1 36.6 Z" fill="#CC9433" fill-opacity="0.78"/><path d="M0.6 7.8 Q 82 5.2, 162 7.2 T 239.4 6.4 L 237.8 34.4 Q 160 36.2, 86 34.0 T 2.0 35.0 Z" fill="#CC9433" fill-opacity="0.4"/></svg>'
 )}")`;
 
 const PRESET_SPECIMENS: Record<string, PresetSpecimen> = {
@@ -255,7 +255,7 @@ export function LandingPage() {
       <main className="relative z-10">
         {/* Hero section on the archival drafting table */}
         <section className="studio-stage border-b border-[#dfd9cf]">
-          <div className="max-w-[1220px] mx-auto px-5 sm:px-8 pt-2.5 sm:pt-3.5 pb-0 md:pb-12">
+          <div className="max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-10 xl:px-[72px] pt-2.5 sm:pt-3.5 pb-0 lg:pb-11">
             {/* Folio line */}
             <div
               className="pb-2.5 sm:pb-3 border-b border-[#d8d1c5] flex items-center justify-between gap-3 text-[10px] sm:text-[11px] uppercase tracking-[0.09em] text-[#706a60]"
@@ -267,10 +267,10 @@ export function LandingPage() {
             </div>
 
             {/* Headline & import form row */}
-            <div className="pt-4 pb-4 sm:pt-9 sm:pb-8 lg:pt-10 lg:pb-8 border-b border-[#d8d1c5] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5 sm:gap-6 lg:gap-10">
+            <div className="pt-4 pb-4 sm:pt-9 sm:pb-8 lg:pt-9 lg:pb-8 border-b border-[#d8d1c5] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5 sm:gap-6 lg:gap-10">
               <div className="min-w-0">
                 <h1
-                  className="text-[37px] sm:text-[52px] lg:text-[58px] font-normal leading-[1.03] tracking-[-0.025em] text-[#1b1a18]"
+                  className="text-[37px] sm:text-[52px] lg:text-[54px] xl:text-[62px] font-normal leading-[1.03] tracking-[-0.025em] text-[#1b1a18]"
                   style={{ fontFamily: "'Gambarino', 'Boska', Georgia, serif" }}
                 >
                   The sentences you pick
@@ -282,7 +282,7 @@ export function LandingPage() {
                 </p>
               </div>
 
-              <div className="w-full lg:w-[448px] shrink-0">
+              <div className="w-full lg:w-[390px] xl:w-[468px] shrink-0">
                 <form
                   onSubmit={handleImportSubmit}
                   className="flex flex-row items-center gap-2 sm:gap-2.5"
@@ -329,11 +329,12 @@ export function LandingPage() {
               </div>
             </div>
 
-            {/* Desktop manuscript-to-card demonstration */}
-            <div className="hidden md:grid md:grid-cols-[minmax(340px,0.40fr)_1px_minmax(0,0.60fr)] md:gap-x-8 lg:gap-x-9 pt-8 lg:pt-9 items-stretch">
+            {/* Desktop manuscript-to-card demonstration (1024px and up) */}
+            <div className="hidden lg:grid lg:grid-cols-[minmax(340px,35.11%)_1px_minmax(0,1fr)] lg:gap-x-[18px] pt-8 xl:pt-9 items-stretch">
               {/* Left column: manuscript */}
               <div className="flex flex-col justify-between min-w-0">
                 <div>
+                  <div className="h-px w-full bg-[#1b1a18] mb-3" aria-hidden="true" />
                   <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
                     <span
                       className="text-[10.5px] uppercase tracking-[0.09em] text-[#a34a32] shrink-0"
@@ -342,7 +343,7 @@ export function LandingPage() {
                       {HERO_DEMO.publication}
                     </span>
                     <span
-                      className="italic text-[17px] lg:text-[18px] leading-[1.2] text-[#1b1a18]"
+                      className="italic text-[17px] xl:text-[18.5px] leading-[1.2] text-[#1b1a18]"
                       style={{ fontFamily: "'Boska', 'Gambarino', Georgia, serif" }}
                     >
                       {HERO_DEMO.essayTitle}
@@ -350,7 +351,7 @@ export function LandingPage() {
                   </div>
 
                   <p
-                    className="mt-3.5 lg:mt-4 text-[17.5px] lg:text-[18.5px] leading-[1.46] text-[#1b1a18]"
+                    className="mt-3.5 xl:mt-4 text-[18.5px] xl:text-[21px] leading-[1.36] text-[#1b1a18]"
                     style={{ fontFamily: "'Gambarino', 'Boska', Georgia, serif" }}
                   >
                     <span
@@ -368,17 +369,19 @@ export function LandingPage() {
                   </p>
 
                   <p
-                    className="mt-3.5 lg:mt-4 text-[16px] lg:text-[16.5px] leading-[1.5] text-[#6f695f]"
+                    className="mt-3.5 xl:mt-4 text-[17.5px] xl:text-[21px] leading-[1.36] text-[#6f695f]"
                     style={{ fontFamily: "'Gambarino', 'Boska', Georgia, serif" }}
                   >
                     {HERO_DEMO.followingParagraph}
                   </p>
                 </div>
 
-                <div className="mt-5 pt-2.5 flex items-baseline justify-between gap-3">
-                  <span className="text-[12.5px] font-medium text-[#1b1a18]">The essay</span>
+                <div className="mt-4 pt-2 flex items-baseline justify-between gap-3">
+                  <span className="text-[12.5px] font-medium text-[#1b1a18] whitespace-nowrap">
+                    The essay
+                  </span>
                   <span
-                    className="text-[10px] uppercase tracking-[0.06em] text-[#706a60] shrink-0"
+                    className="text-[10px] uppercase tracking-[0.06em] text-[#706a60] shrink-0 whitespace-nowrap"
                     style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}
                   >
                     One paragraph picked
@@ -389,9 +392,9 @@ export function LandingPage() {
               {/* Vertical hairline divider */}
               <div className="bg-[#d8d1c5] w-px self-stretch" aria-hidden="true" />
 
-              {/* Right column: real 16:9 Photo + Cover Palette export */}
+              {/* Right column: real 16:9 warm Photo + Cover Palette export */}
               <div className="flex flex-col justify-between min-w-0">
-                <div className="card-print-shadow rounded-[3px] overflow-hidden bg-[#2a2621]">
+                <div className="card-print-shadow rounded-[3px] overflow-hidden bg-[#26231f]">
                   <img
                     src={HERO_DEMO.card16x9.src}
                     alt={HERO_DEMO.card16x9.alt}
@@ -402,12 +405,12 @@ export function LandingPage() {
                   />
                 </div>
 
-                <div className="mt-5 pt-2.5 flex items-baseline justify-between gap-3">
-                  <span className="text-[12.5px] font-medium text-[#1b1a18]">
+                <div className="mt-4 pt-2 flex items-baseline justify-between gap-3">
+                  <span className="text-[12.5px] font-medium text-[#1b1a18] whitespace-nowrap">
                     The card · Photo card
                   </span>
                   <span
-                    className="text-[10px] uppercase tracking-[0.06em] text-[#706a60] tabular-nums shrink-0"
+                    className="text-[10px] uppercase tracking-[0.06em] text-[#706a60] tabular-nums shrink-0 whitespace-nowrap"
                     style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}
                   >
                     16:9 · {HERO_DEMO.publication}
@@ -416,22 +419,22 @@ export function LandingPage() {
               </div>
             </div>
 
-            {/* Mobile first-screen manuscript header, marked paragraph, and full-bleed 1:1 Photo card */}
-            <div className="md:hidden pt-3.5">
+            {/* Stacked mobile and tablet layout (below 1024px) */}
+            <div className="lg:hidden pt-3.5 sm:pt-6">
               <p
-                className="text-[10px] uppercase tracking-[0.09em] text-[#a34a32]"
+                className="text-[10px] sm:text-[10.5px] uppercase tracking-[0.09em] text-[#a34a32]"
                 style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}
               >
                 {HERO_DEMO.publication}
               </p>
               <p
-                className="mt-1 italic text-[17px] leading-[1.2] text-[#1b1a18]"
+                className="mt-1 italic text-[17px] sm:text-[19px] leading-[1.2] text-[#1b1a18]"
                 style={{ fontFamily: "'Boska', 'Gambarino', Georgia, serif" }}
               >
                 {HERO_DEMO.essayTitle}
               </p>
               <p
-                className="mt-2.5 text-[15.5px] leading-[1.46] text-[#1b1a18]"
+                className="mt-2.5 sm:mt-3 text-[15.5px] sm:text-[18.5px] leading-[1.46] text-[#1b1a18] max-w-[60ch]"
                 style={{ fontFamily: "'Gambarino', 'Boska', Georgia, serif", textWrap: 'pretty' }}
               >
                 <span
@@ -448,7 +451,7 @@ export function LandingPage() {
                 </span>
               </p>
 
-              <div className="mt-4 -mx-5 sm:mx-0 overflow-hidden bg-[#2a2621]">
+              <div className="mt-4 sm:mt-6 -mx-5 sm:mx-0 overflow-hidden bg-[#26231f]">
                 <img
                   src={HERO_DEMO.card1x1.src}
                   alt={HERO_DEMO.card1x1.alt}
