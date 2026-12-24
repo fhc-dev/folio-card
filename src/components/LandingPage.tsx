@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { ArrowRight, Link2 } from 'lucide-react';
 import { CHECKOUT_LOAD_ERROR, openStudioCheckout } from '../lib/paddle';
+import { isStudioPreset } from '../lib/entitlements';
+import type { PresetId } from '../types/folio';
 import { CheckoutConfirmationModal, SUPPORT_EMAIL } from './CheckoutConfirmation';
 
 interface PresetSpecimen {
-  id: string;
+  id: PresetId;
   name: string;
   ratio: string;
   source: string;
@@ -161,7 +163,7 @@ const STUDIO_TIER_ITEMS = [
   'Highlighted Book Excerpt preset export',
   'Photo + Cover Palette export, with photo upload',
   'Brand kit for name, handle, publication, and accent',
-  'Remembered studio defaults across sessions',
+  'Remembers your preferred size and style defaults',
   'Export all 3 sizes and card sets as a zip',
 ];
 
@@ -210,8 +212,18 @@ function SpecimenPlate({
         />
       </div>
       <figcaption className="mt-3.5 pt-2.5 border-t border-[#d8d1c5] flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <span className="text-[14px] font-medium text-[#1b1a18] tracking-[-0.01em] whitespace-nowrap">
-          {specimen.name}
+        <span className="inline-flex items-center gap-2 whitespace-nowrap">
+          <span className="text-[14px] font-medium text-[#1b1a18] tracking-[-0.01em]">
+            {specimen.name}
+          </span>
+          {isStudioPreset(specimen.id) && (
+            <span
+              className="px-1.5 py-[3px] rounded-[3px] border border-[#d8cbb6] bg-[#f4efe6] text-[9.5px] leading-none uppercase tracking-[0.07em] text-[#a34a32]"
+              style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}
+            >
+              Studio
+            </span>
+          )}
         </span>
         <span
           className="text-[10.5px] text-[#706a60] tracking-[0.03em] uppercase tabular-nums whitespace-nowrap"

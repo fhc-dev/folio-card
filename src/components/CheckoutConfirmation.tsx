@@ -22,8 +22,8 @@ export const CheckoutConfirmationBody: React.FC<CheckoutConfirmationBodyProps> =
         within 24 hours.
       </p>
       <p>
-        Once it arrives, open Folio Card and click &ldquo;Enter license key&rdquo; to unlock
-        Studio in this browser.
+        Once it arrives, open Folio Card and click &ldquo;Enter key&rdquo; in the top bar (or
+        &ldquo;Enter license key&rdquo; on the homepage) to unlock Studio in this browser.
       </p>
       <p>
         Need help or didn&rsquo;t receive it? Email{' '}
