@@ -351,8 +351,8 @@ export function LandingPage() {
                   </div>
 
                   <p
-                    className="mt-3.5 xl:mt-4 text-[18.5px] xl:text-[21px] leading-[1.36] text-[#1b1a18]"
-                    style={{ fontFamily: "'Gambarino', 'Boska', Georgia, serif" }}
+                    className="mt-3.5 xl:mt-4 text-[18.5px] xl:text-[21px] leading-[1.42] text-[#1b1a18]"
+                    style={{ fontFamily: "'Boska', 'Gambarino', Georgia, serif" }}
                   >
                     <span
                       className="px-[0.14em] py-[0.08em] -mx-[0.14em] rounded-[2px]"
@@ -369,8 +369,8 @@ export function LandingPage() {
                   </p>
 
                   <p
-                    className="mt-3.5 xl:mt-4 text-[17.5px] xl:text-[21px] leading-[1.36] text-[#6f695f]"
-                    style={{ fontFamily: "'Gambarino', 'Boska', Georgia, serif" }}
+                    className="mt-3.5 xl:mt-4 text-[18.5px] xl:text-[21px] leading-[1.62] text-[#6f695f]"
+                    style={{ fontFamily: "'Boska', 'Gambarino', Georgia, serif" }}
                   >
                     {HERO_DEMO.followingParagraph}
                   </p>
@@ -420,7 +420,8 @@ export function LandingPage() {
             </div>
 
             {/* Stacked mobile and tablet layout (below 1024px) */}
-            <div className="lg:hidden pt-3.5 sm:pt-6">
+            <div className="lg:hidden pt-3 sm:pt-6">
+              <div className="h-px w-full bg-[#1b1a18] mb-2.5" aria-hidden="true" />
               <p
                 className="text-[10px] sm:text-[10.5px] uppercase tracking-[0.09em] text-[#a34a32]"
                 style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}
