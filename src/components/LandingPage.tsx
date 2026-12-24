@@ -573,7 +573,7 @@ export function LandingPage() {
                 </h2>
               </div>
               <p className="text-[14px] leading-[1.55] text-[#5c574f] max-w-[38ch]">
-                Real exports from published newsletters, rendered across 1:1, 16:9, and 4:5.
+                Real exports from the Folio Card studio, rendered across 1:1, 16:9, and 4:5.
               </p>
             </div>
 
@@ -805,19 +805,30 @@ export function LandingPage() {
 
       {/* Footer */}
       <footer className="relative z-10 border-t border-[#dfd9cf] bg-[#f8f6f2]">
-        <div className="max-w-[1220px] mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-4">
+        <div className="max-w-[1220px] mx-auto px-5 sm:px-8 py-5 min-h-16 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
           <span
-            className="text-[16px] text-[#1b1a18] tracking-[-0.015em]"
+            className="text-[16px] text-[#1b1a18] tracking-[-0.015em] shrink-0"
             style={{ fontFamily: "'Newsreader', Georgia, serif" }}
           >
             Folio Card
           </span>
-          <a
-            href="/app"
-            className="text-[13px] font-medium text-[#5c574f] hover:text-[#1b1a18] transition-colors"
+          <nav
+            aria-label="Footer"
+            className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px] font-medium text-[#5c574f]"
           >
-            Open studio
-          </a>
+            <a href="/refund.html" className="hover:text-[#1b1a18] transition-colors">
+              Refund policy
+            </a>
+            <a href="/terms.html" className="hover:text-[#1b1a18] transition-colors">
+              Terms
+            </a>
+            <a href="/privacy.html" className="hover:text-[#1b1a18] transition-colors">
+              Privacy
+            </a>
+            <a href="/app" className="text-[#1b1a18] hover:text-[#a34a32] transition-colors">
+              Open studio
+            </a>
+          </nav>
         </div>
       </footer>
     </div>

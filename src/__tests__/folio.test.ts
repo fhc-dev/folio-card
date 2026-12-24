@@ -25,8 +25,10 @@ import { getAutoFitBounds } from '../lib/typography';
 import { canExportPreset, isStudioPreset, STUDIO_PRESET_IDS } from '../lib/entitlements';
 import {
   clearStoredLicenseKey,
+  LICENSE_PUBLIC_KEY_JWK,
   LICENSE_STORAGE_KEY,
   loadStoredLicenseKey,
+  PURCHASE_URL,
   saveStoredLicenseKey,
   verifyLicenseKey,
 } from '../lib/license';
@@ -704,5 +706,33 @@ describe('entitlements & offline Studio license verification', () => {
     expect(loadStoredLicenseKey(throwingStorage)).toBeNull();
     expect(saveStoredLicenseKey('FOLIO-1.abc.def', throwingStorage)).toBe(false);
     expect(clearStoredLicenseKey(throwingStorage)).toBe(false);
+  });
+
+  it('ships a valid P-256 public JWK with no private field and rejects malformed keys', async () => {
+    expect(PURCHASE_URL).toBeNull();
+    expect(LICENSE_PUBLIC_KEY_JWK).not.toBeNull();
+    expect(LICENSE_PUBLIC_KEY_JWK?.kty).toBe('EC');
+    expect(LICENSE_PUBLIC_KEY_JWK?.crv).toBe('P-256');
+    expect(LICENSE_PUBLIC_KEY_JWK?.key_ops).toEqual(['verify']);
+    expect(typeof LICENSE_PUBLIC_KEY_JWK?.x).toBe('string');
+    expect(typeof LICENSE_PUBLIC_KEY_JWK?.y).toBe('string');
+    expect('d' in (LICENSE_PUBLIC_KEY_JWK ?? {})).toBe(false);
+
+    // Ensure WebCrypto imports the shipped public key cleanly
+    const imported = await crypto.subtle.importKey(
+      'jwk',
+      LICENSE_PUBLIC_KEY_JWK!,
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      false,
+      ['verify']
+    );
+    expect(imported.type).toBe('public');
+
+    // Malformed keys must be rejected as invalid, not unavailable
+    expect(await verifyLicenseKey('')).toEqual({ valid: false, reason: 'invalid' });
+    expect(await verifyLicenseKey('FOLIO-1.not-valid.sig')).toEqual({
+      valid: false,
+      reason: 'invalid',
+    });
   });
 });

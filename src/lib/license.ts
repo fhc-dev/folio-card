@@ -13,7 +13,14 @@ export const LICENSE_STORAGE_KEY = 'folio-card:license';
  *   node scripts/license-keygen.mjs init
  * Paste the printed public JWK here. Never commit `license-private.jwk`.
  */
-export const LICENSE_PUBLIC_KEY_JWK: JsonWebKey | null = null;
+export const LICENSE_PUBLIC_KEY_JWK: JsonWebKey | null = {
+  key_ops: ['verify'],
+  ext: true,
+  kty: 'EC',
+  x: 'YZH205_5VOd9FbDsleTM64QXkBRV1JmU3VOPH-2EzrM',
+  y: 'NGO0N51P-YTyqlbiGAivF99fCr36BAIV9pXNsqAgVYw',
+  crv: 'P-256',
+};
 
 /**
  * Set to the hosted checkout URL when licenses open for purchase.
