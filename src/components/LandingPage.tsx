@@ -22,14 +22,14 @@ const HERO_DEMO = {
   card16x9: {
     src: '/landing/hero-card-warm-16x9.webp',
     alt: 'Photo + Cover Palette 16:9 card showing the cover and exact picked paragraph from The Strangest Idea in the World by Adam Mastroianni',
-    width: 1024,
-    height: 576,
+    width: 2400,
+    height: 1350,
   },
   card1x1: {
     src: '/landing/hero-card-warm-1x1.webp',
     alt: 'Photo + Cover Palette 1:1 card showing the cover and exact picked paragraph from The Strangest Idea in the World by Adam Mastroianni',
-    width: 1024,
-    height: 1024,
+    width: 2160,
+    height: 2160,
   },
 };
 
