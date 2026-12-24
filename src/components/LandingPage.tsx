@@ -12,38 +12,31 @@ interface PresetSpecimen {
   height: number;
 }
 
-const HERO_SPECIMENS: Record<'dark' | 'paper' | 'photo', PresetSpecimen> = {
-  dark: {
-    id: 'hero-dark',
-    name: 'Dark Tech Minimal',
-    ratio: '1:1',
-    source: 'Astral Codex Ten',
-    src: '/landing/hero-dark-metaphors-1x1.webp',
-    alt: 'Dark Tech Minimal 1:1 card showing a full-frame passage from Questionable Metaphors by Scott Alexander',
-    width: 1080,
-    height: 1080,
-  },
-  paper: {
-    id: 'hero-paper',
-    name: 'Editorial Paper',
-    ratio: '4:5',
-    source: "Simon Willison's Newsletter",
-    src: '/landing/hero-paper-simon-4x5.webp',
-    alt: "Editorial Paper 4:5 card showing a passage about re2-pyodide from Simon Willison's Newsletter",
-    width: 1000,
-    height: 1250,
-  },
-  photo: {
-    id: 'hero-photo',
-    name: 'Photo + Cover Palette',
-    ratio: '16:9',
-    source: 'Commonplace Dispatch',
-    src: '/landing/hero-photo-sample-16x9.webp',
-    alt: 'Photo + Cover Palette 16:9 card with a sunlit book cover and highlighted passage from Commonplace Dispatch',
+const HERO_DEMO = {
+  publication: 'Experimental History',
+  essayTitle: 'The Strangest Idea in the World',
+  pickedParagraph:
+    'A few years ago, I got obsessed with a question: why did it take humans 300,000 years to invent the toilet?',
+  followingParagraph:
+    'By which I mean, why did it take so long to discover and invent everything that we’ve discovered and invented? How does low-hanging fruit go unpicked for centuries? (For example, the first randomized-controlled trial wasn’t run until 1948. That idea is younger than my grandparents.) Come to think of it, how does anyone discover anything? And why does the data suggest that we’re getting worse at discovering things today—that more time, money, and people go in, but fewer breakthroughs come out?',
+  card16x9: {
+    src: '/landing/photo-strange-16x9.webp',
+    alt: 'Photo + Cover Palette 16:9 card showing the cover and exact picked paragraph from The Strangest Idea in the World by Adam Mastroianni',
     width: 1200,
     height: 675,
   },
+  card1x1: {
+    src: '/landing/hero-photo-strange-1x1.webp',
+    alt: 'Photo + Cover Palette 1:1 card showing the cover and exact picked paragraph from The Strangest Idea in the World by Adam Mastroianni',
+    width: 1080,
+    height: 1080,
+  },
 };
+
+// Deterministic rough hand-drawn deeper-ochre (#CC9433) highlighter stroke rendered inline
+const OCHRE_ROUGH_HIGHLIGHT = `url("data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 40" preserveAspectRatio="none"><path d="M1.8 4.8 Q 60 2.0, 120 4.2 T 238.2 3.6 L 239.1 35.8 Q 178 38.0, 118 35.9 T 1.1 36.6 Z" fill="#CC9433" fill-opacity="0.62"/><path d="M0.6 7.8 Q 82 5.2, 162 7.2 T 239.4 6.4 L 237.8 34.4 Q 160 36.2, 86 34.0 T 2.0 35.0 Z" fill="#CC9433" fill-opacity="0.28"/></svg>'
+)}")`;
 
 const PRESET_SPECIMENS: Record<string, PresetSpecimen> = {
   photo: {
@@ -262,30 +255,42 @@ export function LandingPage() {
       <main className="relative z-10">
         {/* Hero section on the archival drafting table */}
         <section className="studio-stage border-b border-[#dfd9cf]">
-          <div className="max-w-[1220px] mx-auto px-5 sm:px-8 pt-12 pb-16 sm:pt-16 sm:pb-20 lg:pt-20 lg:pb-24">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-10 items-center">
-              {/* Editorial copy & actions */}
-              <div className="lg:col-span-5 max-w-[500px]">
+          <div className="max-w-[1220px] mx-auto px-5 sm:px-8 pt-2.5 sm:pt-3.5 pb-0 md:pb-12">
+            {/* Folio line */}
+            <div
+              className="pb-2.5 sm:pb-3 border-b border-[#d8d1c5] flex items-center justify-between gap-3 text-[10px] sm:text-[11px] uppercase tracking-[0.09em] text-[#706a60]"
+              style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}
+            >
+              <span className="truncate">Quote and list cards</span>
+              <span className="hidden sm:inline text-[#a34a32] shrink-0">For Substack writers</span>
+              <span className="shrink-0 tabular-nums">Notes · X · LinkedIn</span>
+            </div>
+
+            {/* Headline & import form row */}
+            <div className="pt-4 pb-4 sm:pt-9 sm:pb-8 lg:pt-10 lg:pb-8 border-b border-[#d8d1c5] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5 sm:gap-6 lg:gap-10">
+              <div className="min-w-0">
                 <h1
-                  className="text-[42px] sm:text-[54px] lg:text-[58px] font-normal leading-[1.03] tracking-[-0.025em] text-[#1b1a18]"
+                  className="text-[37px] sm:text-[52px] lg:text-[58px] font-normal leading-[1.03] tracking-[-0.025em] text-[#1b1a18]"
                   style={{ fontFamily: "'Gambarino', 'Boska', Georgia, serif" }}
                 >
-                  Turn your essay into cards worth sharing.
+                  The sentences you pick
+                  <br />
+                  become the card.
                 </h1>
-                <p className="mt-5 text-[16px] sm:text-[17px] leading-[1.58] text-[#555048] max-w-[460px]">
-                  Paste a Substack link, pick the lines you want, and export quote and list cards
-                  for Notes, X, and LinkedIn. Your words stay exactly as you wrote them.
+                <p className="mt-2 sm:mt-3 text-[14.5px] sm:text-[16px] leading-[1.45] text-[#555048]">
+                  Your words stay exactly as you wrote them.
                 </p>
+              </div>
 
-                {/* URL import form */}
+              <div className="w-full lg:w-[448px] shrink-0">
                 <form
                   onSubmit={handleImportSubmit}
-                  className="mt-8 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
+                  className="flex flex-row items-center gap-2 sm:gap-2.5"
                 >
                   <label htmlFor="hero-url-input" className="sr-only">
                     Substack or blog article URL
                   </label>
-                  <div className="flex-1 flex items-center gap-2 bg-[#f8f6f2] border border-[#d6cfc3] focus-within:border-[#1b1a18]/60 rounded-[6px] pl-3 pr-2.5 h-11 transition-colors min-w-0">
+                  <div className="flex-1 flex items-center gap-2 bg-[#f8f6f2] border border-[#d6cfc3] focus-within:border-[#1b1a18]/60 rounded-[6px] pl-3 pr-2.5 h-10 sm:h-11 transition-colors min-w-0">
                     <Link2 className="w-4 h-4 text-[#8a8377] shrink-0" />
                     <input
                       id="hero-url-input"
@@ -293,23 +298,24 @@ export function LandingPage() {
                       inputMode="url"
                       value={urlValue}
                       onChange={(e) => setUrlValue(e.target.value)}
-                      placeholder="https://yourname.substack.com/p/..."
-                      className="w-full bg-transparent text-[14px] text-[#1b1a18] placeholder:text-[#8a8377] outline-none min-w-0"
+                      placeholder="yourname.substack.com/p/..."
+                      className="w-full bg-transparent text-[13.5px] sm:text-[14px] text-[#1b1a18] placeholder:text-[#8a8377] outline-none min-w-0"
                     />
                   </div>
                   <button
                     type="submit"
-                    className="h-11 px-5 rounded-[6px] bg-[#1b1a18] text-[#f8f6f2] text-[14px] font-medium inline-flex items-center justify-center gap-1.5 hover:bg-[#322f2a] transition-colors cursor-pointer shrink-0"
+                    className="h-10 sm:h-11 px-4 sm:px-5 rounded-[6px] bg-[#1b1a18] text-[#f8f6f2] text-[13.5px] sm:text-[14px] font-medium inline-flex items-center justify-center gap-1.5 hover:bg-[#322f2a] transition-colors cursor-pointer shrink-0"
                   >
                     <span>Import</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </form>
 
-                <div className="mt-4 flex flex-wrap items-center gap-4">
+                {/* Shown on desktop/tablet; hidden on narrow mobile so the full square card quote sits on the first 390x844 screen */}
+                <div className="hidden sm:flex mt-3.5 flex-wrap items-center gap-4">
                   <a
                     href="/app"
-                    className="h-10 px-4 rounded-[6px] bg-[#f8f6f2] border border-[#c9c1b3] text-[13.5px] font-medium text-[#1b1a18] hover:bg-[#efebe3] hover:border-[#b3aa9a] transition-colors inline-flex items-center justify-center gap-1.5 shadow-[0_1px_2px_rgba(27,26,24,0.05)]"
+                    className="h-9 px-4 rounded-[6px] bg-[#f8f6f2] border border-[#c9c1b3] text-[13px] font-medium text-[#1b1a18] hover:bg-[#efebe3] hover:border-[#b3aa9a] transition-colors inline-flex items-center justify-center gap-1.5"
                   >
                     <span>Try sample essay</span>
                   </a>
@@ -321,82 +327,136 @@ export function LandingPage() {
                   </span>
                 </div>
               </div>
+            </div>
 
-              {/* Three real exported cards laid like tactile prints on a drafting table */}
-              <div className="lg:col-span-7">
-                {/* Desktop / tablet asymmetric desk spread */}
-                <div className="hidden sm:block relative mx-auto max-w-[680px] aspect-[16/13]">
-                  <div className="absolute top-[1%] right-[1%] w-[44%] rotate-[2.6deg] z-10">
-                    <div className="card-print-shadow rounded-[3px] overflow-hidden bg-[#f4efe6]">
-                      <img
-                        src={HERO_SPECIMENS.paper.src}
-                        alt={HERO_SPECIMENS.paper.alt}
-                        width={HERO_SPECIMENS.paper.width}
-                        height={HERO_SPECIMENS.paper.height}
-                        decoding="async"
-                        className="block w-full h-auto"
-                      />
-                    </div>
+            {/* Desktop manuscript-to-card demonstration */}
+            <div className="hidden md:grid md:grid-cols-[minmax(340px,0.40fr)_1px_minmax(0,0.60fr)] md:gap-x-8 lg:gap-x-9 pt-8 lg:pt-9 items-stretch">
+              {/* Left column: manuscript */}
+              <div className="flex flex-col justify-between min-w-0">
+                <div>
+                  <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                    <span
+                      className="text-[10.5px] uppercase tracking-[0.09em] text-[#a34a32] shrink-0"
+                      style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}
+                    >
+                      {HERO_DEMO.publication}
+                    </span>
+                    <span
+                      className="italic text-[17px] lg:text-[18px] leading-[1.2] text-[#1b1a18]"
+                      style={{ fontFamily: "'Boska', 'Gambarino', Georgia, serif" }}
+                    >
+                      {HERO_DEMO.essayTitle}
+                    </span>
                   </div>
-                  <div className="absolute top-[7%] left-[2%] w-[43%] -rotate-[3.2deg] z-20">
-                    <div className="card-print-shadow rounded-[3px] overflow-hidden bg-[#121214]">
-                      <img
-                        src={HERO_SPECIMENS.dark.src}
-                        alt={HERO_SPECIMENS.dark.alt}
-                        width={HERO_SPECIMENS.dark.width}
-                        height={HERO_SPECIMENS.dark.height}
-                        decoding="async"
-                        className="block w-full h-auto"
-                      />
-                    </div>
-                  </div>
-                  <div className="absolute bottom-[1%] left-[19%] w-[58%] -rotate-[1.2deg] z-30">
-                    <div className="card-print-shadow rounded-[3px] overflow-hidden bg-[#2a2621]">
-                      <img
-                        src={HERO_SPECIMENS.photo.src}
-                        alt={HERO_SPECIMENS.photo.alt}
-                        width={HERO_SPECIMENS.photo.width}
-                        height={HERO_SPECIMENS.photo.height}
-                        decoding="async"
-                        className="block w-full h-auto"
-                      />
-                    </div>
-                  </div>
+
+                  <p
+                    className="mt-3.5 lg:mt-4 text-[17.5px] lg:text-[18.5px] leading-[1.46] text-[#1b1a18]"
+                    style={{ fontFamily: "'Gambarino', 'Boska', Georgia, serif" }}
+                  >
+                    <span
+                      className="px-[0.14em] py-[0.08em] -mx-[0.14em] rounded-[2px]"
+                      style={{
+                        backgroundImage: OCHRE_ROUGH_HIGHLIGHT,
+                        backgroundSize: '100% 100%',
+                        backgroundRepeat: 'no-repeat',
+                        boxDecorationBreak: 'clone',
+                        WebkitBoxDecorationBreak: 'clone',
+                      }}
+                    >
+                      {HERO_DEMO.pickedParagraph}
+                    </span>
+                  </p>
+
+                  <p
+                    className="mt-3.5 lg:mt-4 text-[16px] lg:text-[16.5px] leading-[1.5] text-[#6f695f]"
+                    style={{ fontFamily: "'Gambarino', 'Boska', Georgia, serif" }}
+                  >
+                    {HERO_DEMO.followingParagraph}
+                  </p>
                 </div>
 
-                {/* Mobile clean offset stack */}
-                <div className="sm:hidden flex flex-col gap-5 pt-2">
-                  <div className="w-[82%] -rotate-[1.5deg] card-print-shadow rounded-[3px] overflow-hidden bg-[#121214]">
-                    <img
-                      src={HERO_SPECIMENS.dark.src}
-                      alt={HERO_SPECIMENS.dark.alt}
-                      width={HERO_SPECIMENS.dark.width}
-                      height={HERO_SPECIMENS.dark.height}
-                      decoding="async"
-                      className="block w-full h-auto"
-                    />
-                  </div>
-                  <div className="w-[92%] self-end rotate-[1deg] card-print-shadow rounded-[3px] overflow-hidden bg-[#2a2621]">
-                    <img
-                      src={HERO_SPECIMENS.photo.src}
-                      alt={HERO_SPECIMENS.photo.alt}
-                      width={HERO_SPECIMENS.photo.width}
-                      height={HERO_SPECIMENS.photo.height}
-                      decoding="async"
-                      className="block w-full h-auto"
-                    />
-                  </div>
-                  <div className="w-[74%] self-start ml-3 -rotate-[1deg] card-print-shadow rounded-[3px] overflow-hidden bg-[#f4efe6]">
-                    <img
-                      src={HERO_SPECIMENS.paper.src}
-                      alt={HERO_SPECIMENS.paper.alt}
-                      width={HERO_SPECIMENS.paper.width}
-                      height={HERO_SPECIMENS.paper.height}
-                      decoding="async"
-                      className="block w-full h-auto"
-                    />
-                  </div>
+                <div className="mt-5 pt-2.5 flex items-baseline justify-between gap-3">
+                  <span className="text-[12.5px] font-medium text-[#1b1a18]">The essay</span>
+                  <span
+                    className="text-[10px] uppercase tracking-[0.06em] text-[#706a60] shrink-0"
+                    style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}
+                  >
+                    One paragraph picked
+                  </span>
                 </div>
+              </div>
+
+              {/* Vertical hairline divider */}
+              <div className="bg-[#d8d1c5] w-px self-stretch" aria-hidden="true" />
+
+              {/* Right column: real 16:9 Photo + Cover Palette export */}
+              <div className="flex flex-col justify-between min-w-0">
+                <div className="card-print-shadow rounded-[3px] overflow-hidden bg-[#2a2621]">
+                  <img
+                    src={HERO_DEMO.card16x9.src}
+                    alt={HERO_DEMO.card16x9.alt}
+                    width={HERO_DEMO.card16x9.width}
+                    height={HERO_DEMO.card16x9.height}
+                    decoding="async"
+                    className="block w-full h-auto"
+                  />
+                </div>
+
+                <div className="mt-5 pt-2.5 flex items-baseline justify-between gap-3">
+                  <span className="text-[12.5px] font-medium text-[#1b1a18]">
+                    The card · Photo card
+                  </span>
+                  <span
+                    className="text-[10px] uppercase tracking-[0.06em] text-[#706a60] tabular-nums shrink-0"
+                    style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}
+                  >
+                    16:9 · {HERO_DEMO.publication}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Mobile first-screen manuscript header, marked paragraph, and full-bleed 1:1 Photo card */}
+            <div className="md:hidden pt-3.5">
+              <p
+                className="text-[10px] uppercase tracking-[0.09em] text-[#a34a32]"
+                style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}
+              >
+                {HERO_DEMO.publication}
+              </p>
+              <p
+                className="mt-1 italic text-[17px] leading-[1.2] text-[#1b1a18]"
+                style={{ fontFamily: "'Boska', 'Gambarino', Georgia, serif" }}
+              >
+                {HERO_DEMO.essayTitle}
+              </p>
+              <p
+                className="mt-2.5 text-[15.5px] leading-[1.46] text-[#1b1a18]"
+                style={{ fontFamily: "'Gambarino', 'Boska', Georgia, serif", textWrap: 'pretty' }}
+              >
+                <span
+                  className="px-[0.12em] py-[0.08em] -mx-[0.12em] rounded-[2px]"
+                  style={{
+                    backgroundImage: OCHRE_ROUGH_HIGHLIGHT,
+                    backgroundSize: '100% 100%',
+                    backgroundRepeat: 'no-repeat',
+                    boxDecorationBreak: 'clone',
+                    WebkitBoxDecorationBreak: 'clone',
+                  }}
+                >
+                  {HERO_DEMO.pickedParagraph}
+                </span>
+              </p>
+
+              <div className="mt-4 -mx-5 sm:mx-0 overflow-hidden bg-[#2a2621]">
+                <img
+                  src={HERO_DEMO.card1x1.src}
+                  alt={HERO_DEMO.card1x1.alt}
+                  width={HERO_DEMO.card1x1.width}
+                  height={HERO_DEMO.card1x1.height}
+                  decoding="async"
+                  className="block w-full h-auto"
+                />
               </div>
             </div>
           </div>
