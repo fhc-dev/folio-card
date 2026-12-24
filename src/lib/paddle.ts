@@ -3,12 +3,30 @@ export const PADDLE_CLIENT_TOKEN = 'live_46cc3914b9a03c2f286377c9f8f';
 export const PADDLE_PRICE_ID = 'pri_01mamvfhg4wpa9dvdtrk38ehyn';
 export const CHECKOUT_LOAD_ERROR = "Checkout couldn't load. Please try again.";
 
+export interface CheckoutCompletedDetails {
+  email?: string;
+}
+
+export type CheckoutCompletedCallback = (details: CheckoutCompletedDetails) => void;
+
+export interface PaddleEvent {
+  name?: string;
+  data?: {
+    customer?: {
+      email?: string | null;
+    } | null;
+  } | null;
+}
+
 interface PaddleCheckoutOpenOptions {
   items: Array<{ priceId: string; quantity: number }>;
 }
 
 interface PaddleInstance {
-  Initialize: (options: { token: string }) => void;
+  Initialize: (options: {
+    token: string;
+    eventCallback?: (event: PaddleEvent) => void;
+  }) => void;
   Checkout: {
     open: (options: PaddleCheckoutOpenOptions) => void;
   };
@@ -22,6 +40,18 @@ declare global {
 
 let loadPromise: Promise<PaddleInstance> | null = null;
 let initialized = false;
+let activeCheckoutCompletedHandler: CheckoutCompletedCallback | null = null;
+
+export function setCheckoutCompletedHandler(handler: CheckoutCompletedCallback | null): void {
+  activeCheckoutCompletedHandler = handler;
+}
+
+export function handlePaddleEvent(event: PaddleEvent): void {
+  if (event?.name !== 'checkout.completed') return;
+  const rawEmail = event.data?.customer?.email;
+  const email = typeof rawEmail === 'string' && rawEmail.trim() ? rawEmail.trim() : undefined;
+  activeCheckoutCompletedHandler?.({ email });
+}
 
 function loadPaddleScript(): Promise<PaddleInstance> {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
@@ -69,14 +99,24 @@ function loadPaddleScript(): Promise<PaddleInstance> {
   return loadPromise;
 }
 
+export interface OpenStudioCheckoutOptions {
+  onCheckoutCompleted?: CheckoutCompletedCallback;
+}
+
 /**
  * Lazily loads and initializes live Paddle.js on first purchase click, then opens
  * the overlay checkout for the one-time Studio license.
  */
-export async function openStudioCheckout(): Promise<void> {
+export async function openStudioCheckout(
+  options?: OpenStudioCheckoutOptions
+): Promise<void> {
+  setCheckoutCompletedHandler(options?.onCheckoutCompleted ?? null);
   const paddle = await loadPaddleScript();
   if (!initialized) {
-    paddle.Initialize({ token: PADDLE_CLIENT_TOKEN });
+    paddle.Initialize({
+      token: PADDLE_CLIENT_TOKEN,
+      eventCallback: handlePaddleEvent,
+    });
     initialized = true;
   }
   paddle.Checkout.open({

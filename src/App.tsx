@@ -30,6 +30,7 @@ import {
   clearStoredLicenseKey,
   isDevStudioOverrideEnabled,
   loadStoredLicenseKey,
+  normalizeLicenseKey,
   saveStoredLicenseKey,
   verifyLicenseKey,
 } from './lib/license';
@@ -405,8 +406,11 @@ export function App() {
 
   const handleUnlockLicense = useCallback(
     async (rawKey: string) => {
-      const trimmed = rawKey.trim();
-      const result = await verifyLicenseKey(trimmed, LICENSE_PUBLIC_KEY_JWK);
+      if (!rawKey.trim()) {
+        return { ok: false as const, message: 'Paste your license key first.' };
+      }
+      const normalized = normalizeLicenseKey(rawKey);
+      const result = await verifyLicenseKey(normalized, LICENSE_PUBLIC_KEY_JWK);
       if (!result.valid) {
         return {
           ok: false as const,
@@ -414,7 +418,7 @@ export function App() {
             result.reason === 'unavailable' ? 'Licenses open soon.' : "That key isn't valid.",
         };
       }
-      saveStoredLicenseKey(trimmed);
+      saveStoredLicenseKey(normalized);
       hydrateStudioFromStorage();
       setIsStudio(true);
       return { ok: true as const };
@@ -510,14 +514,30 @@ export function App() {
       }
       setTopMode('import');
     } catch (err) {
-      setImportError(
+      const rawMessage =
         err instanceof Error
           ? err.message
-          : 'Import failed. Try pasting the passage directly with Paste Text.'
-      );
+          : 'Import failed. Try pasting the passage directly with Paste Text.';
+      const friendlyMessage = /^invalid url/i.test(rawMessage.trim())
+        ? 'Please enter a valid article URL (for example, https://...).'
+        : rawMessage;
+      setImportError(friendlyMessage);
     } finally {
       setIsImporting(false);
     }
+  }, []);
+
+  const initialUnlockHandledRef = useRef(false);
+  useEffect(() => {
+    if (initialUnlockHandledRef.current) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('unlock') !== '1') return;
+    initialUnlockHandledRef.current = true;
+    setUnlockDialogOpen(true);
+    params.delete('unlock');
+    const remaining = params.toString();
+    const cleanUrl = `${window.location.pathname}${remaining ? `?${remaining}` : ''}${window.location.hash}`;
+    window.history.replaceState({}, '', cleanUrl);
   }, []);
 
   const initialUrlHandledRef = useRef(false);
@@ -742,9 +762,12 @@ export function App() {
         onModeChange={setTopMode}
         onImportUrl={handleImportUrl}
         onTrySample={handleTrySample}
+        onOpenUnlock={handleOpenUnlock}
         isImporting={isImporting}
         isSampleLoaded={essay.sourceType === 'sample'}
         isStudio={isStudio}
+        importError={importError}
+        onDismissImportError={() => setImportError(null)}
       />
 
       {exportError && (

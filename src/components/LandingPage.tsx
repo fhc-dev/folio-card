@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowRight, Link2 } from 'lucide-react';
 import { CHECKOUT_LOAD_ERROR, openStudioCheckout } from '../lib/paddle';
+import { CheckoutConfirmationModal, SUPPORT_EMAIL } from './CheckoutConfirmation';
 
 interface PresetSpecimen {
   id: string;
@@ -227,12 +228,17 @@ export function LandingPage() {
   const [urlValue, setUrlValue] = useState('');
   const [isOpeningCheckout, setIsOpeningCheckout] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const [confirmedCheckout, setConfirmedCheckout] = useState<{ email?: string } | null>(null);
 
   const handleGetLicense = async () => {
     setCheckoutError(null);
     setIsOpeningCheckout(true);
     try {
-      await openStudioCheckout();
+      await openStudioCheckout({
+        onCheckoutCompleted: (details) => {
+          setConfirmedCheckout(details);
+        },
+      });
     } catch {
       setCheckoutError(CHECKOUT_LOAD_ERROR);
     } finally {
@@ -731,26 +737,48 @@ export function LandingPage() {
                     </li>
                   ))}
                 </ul>
-                <div className="mt-8">
-                  <button
-                    id="pricing-get-license-btn"
-                    type="button"
-                    onClick={handleGetLicense}
-                    disabled={isOpeningCheckout}
-                    className="h-11 px-5 rounded-[6px] bg-[#1b1a18] text-[#f8f6f2] text-[14px] font-medium inline-flex items-center justify-center gap-2 hover:bg-[#322f2a] disabled:opacity-60 disabled:cursor-not-allowed transition-colors cursor-pointer"
-                  >
-                    <span>Get a license</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
-                  {checkoutError && (
-                    <p
-                      id="pricing-checkout-error"
-                      role="alert"
-                      className="mt-2.5 text-[12.5px] text-[#8f3822] leading-snug"
+                <div className="mt-8 space-y-3">
+                  <div>
+                    <button
+                      id="pricing-get-license-btn"
+                      type="button"
+                      onClick={handleGetLicense}
+                      disabled={isOpeningCheckout}
+                      className="h-11 px-5 rounded-[6px] bg-[#1b1a18] text-[#f8f6f2] text-[14px] font-medium inline-flex items-center justify-center gap-2 hover:bg-[#322f2a] disabled:opacity-60 disabled:cursor-not-allowed transition-colors cursor-pointer"
                     >
-                      {checkoutError}
-                    </p>
-                  )}
+                      <span>Get a license</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                    {checkoutError && (
+                      <p
+                        id="pricing-checkout-error"
+                        role="alert"
+                        className="mt-2.5 text-[12.5px] text-[#8f3822] leading-snug"
+                      >
+                        {checkoutError}
+                      </p>
+                    )}
+                  </div>
+                  <p className="text-[12.5px] leading-[1.55] text-[#6d675d]">
+                    License key is emailed within 24 hours of purchase. Questions?{' '}
+                    <a
+                      href={`mailto:${SUPPORT_EMAIL}`}
+                      className="underline underline-offset-2 hover:text-[#1b1a18] transition-colors"
+                    >
+                      {SUPPORT_EMAIL}
+                    </a>
+                    .
+                  </p>
+                  <p className="text-[12.5px] leading-[1.4] text-[#5c574f]">
+                    Already have a key?{' '}
+                    <a
+                      id="pricing-enter-key-link"
+                      href="/app?unlock=1"
+                      className="font-medium text-[#1b1a18] underline underline-offset-2 hover:text-[#a34a32] transition-colors"
+                    >
+                      Enter license key
+                    </a>
+                  </p>
                 </div>
               </div>
             </div>
@@ -845,6 +873,13 @@ export function LandingPage() {
           </nav>
         </div>
       </footer>
+
+      {confirmedCheckout && (
+        <CheckoutConfirmationModal
+          email={confirmedCheckout.email}
+          onClose={() => setConfirmedCheckout(null)}
+        />
+      )}
     </div>
   );
 }

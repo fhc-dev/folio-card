@@ -5,6 +5,7 @@ import { pickDefaultBlock, scoreBlockForDefault } from '../lib/blockScoring';
 import {
   classifyJunkBlock,
   extractBlocksFromHtml,
+  INVALID_URL_MESSAGE,
   isBlockedHost,
   stripHtml,
   validatePublicUrl,
@@ -30,14 +31,17 @@ import {
   LICENSE_PUBLIC_KEY_JWK,
   LICENSE_STORAGE_KEY,
   loadStoredLicenseKey,
+  normalizeLicenseKey,
   saveStoredLicenseKey,
   verifyLicenseKey,
 } from '../lib/license';
 import {
   CHECKOUT_LOAD_ERROR,
+  handlePaddleEvent,
   PADDLE_CLIENT_TOKEN,
   PADDLE_PRICE_ID,
   PADDLE_SCRIPT_URL,
+  setCheckoutCompletedHandler,
 } from '../lib/paddle';
 import { LandingPage } from '../components/LandingPage';
 import { UnlockDialog } from '../components/UnlockDialog';
@@ -757,6 +761,9 @@ describe('entitlements & offline Studio license verification', () => {
     expect(landingBtnMatch).not.toBeNull();
     expect(landingBtnMatch![0]).not.toMatch(/\sdisabled(=|>|\s)/);
     expect(landingBtnMatch![1]).toContain('Get a license');
+    expect(landingHtml).toContain('License key is emailed within 24 hours of purchase.');
+    expect(landingHtml).toContain('href="/app?unlock=1"');
+    expect(landingHtml).toContain('Enter license key');
     expect(landingHtml).not.toContain('Licenses open soon');
 
     const dialogHtml = renderToStaticMarkup(
@@ -772,7 +779,60 @@ describe('entitlements & offline Studio license verification', () => {
     );
     expect(dialogBtnMatch).not.toBeNull();
     expect(dialogBtnMatch![0]).not.toMatch(/\sdisabled(=|>|\s)/);
-    expect(dialogBtnMatch![1]).toContain('Get a license');
+    expect(dialogBtnMatch![1]).toContain('Get a license — $49');
+    expect(dialogHtml).toContain('Paste the key from your purchase email to unlock Studio in this browser.');
+    expect(dialogHtml).toContain('Don’t have a key yet?');
+    expect(dialogHtml).toContain('swlee.dev.9511@gmail.com');
     expect(dialogHtml).not.toContain('Licenses open soon');
+  });
+
+  it('normalizes pasted license keys with quotes, wrapper text, spaces, and line breaks', async () => {
+    const pair = await generateTestKeyPair();
+    const payload = { v: 1, id: 'norm-test-001', plan: 'studio', iat: '2026-12-24' };
+    const signed = await signTestPayload(pair.privateKey, payload);
+    const midPayload = Math.floor(signed.payloadB64.length / 2);
+    const midSig = Math.floor(signed.sigB64.length / 2);
+
+    const wrapped = [
+      'Your license key: "FOLIO-1.',
+      `  ${signed.payloadB64.slice(0, midPayload)}`,
+      `  ${signed.payloadB64.slice(midPayload)}.`,
+      `  ${signed.sigB64.slice(0, midSig)} ${signed.sigB64.slice(midSig)}"`,
+      '',
+      'Thanks for supporting Folio Card!',
+    ].join('\n');
+
+    expect(normalizeLicenseKey(wrapped)).toBe(signed.key);
+    expect(normalizeLicenseKey(`  “${signed.key}”  `)).toBe(signed.key);
+    expect(normalizeLicenseKey('   ')).toBe('');
+
+    // Verify end-to-end with messy paste + storage persistence
+    expect(await verifyLicenseKey(wrapped, pair.publicJwk)).toEqual({ valid: true, payload });
+    const mem = createMemoryStorage();
+    expect(saveStoredLicenseKey(wrapped, mem)).toBe(true);
+    expect(mem.getItem(LICENSE_STORAGE_KEY)).toBe(signed.key);
+  });
+
+  it('invokes checkout.completed callback with customer email and ignores other Paddle events', () => {
+    const calls: Array<{ email?: string }> = [];
+    setCheckoutCompletedHandler((details) => calls.push(details));
+    try {
+      handlePaddleEvent({ name: 'checkout.opened', data: { customer: { email: 'a@b.com' } } });
+      handlePaddleEvent({ name: 'checkout.completed', data: { customer: { email: '  buyer@example.com  ' } } });
+      handlePaddleEvent({ name: 'checkout.completed', data: {} });
+      handlePaddleEvent({ name: 'checkout.closed' });
+    } finally {
+      setCheckoutCompletedHandler(null);
+    }
+    expect(calls).toEqual([{ email: 'buyer@example.com' }, { email: undefined }]);
+  });
+
+  it('returns a friendly error message for invalid URL strings', () => {
+    for (const bad of ['', '   ', 'http://', 'https://exa mple.com', '://missing-scheme']) {
+      expect(() => validatePublicUrl(bad), `expected friendly error for ${JSON.stringify(bad)}`).toThrow(
+        INVALID_URL_MESSAGE
+      );
+    }
+    expect(INVALID_URL_MESSAGE).toBe('Please enter a valid article URL (for example, https://...).');
   });
 });

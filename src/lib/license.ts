@@ -67,6 +67,62 @@ function isValidPayload(raw: unknown): raw is LicensePayload {
   );
 }
 
+const P256_SIG_B64URL_LENGTH = 86;
+
+/**
+ * Normalizes pasted license keys by stripping surrounding whitespace/quotes,
+ * extracting the `FOLIO-1.<payload>.<sig>` token from wrapper text, and
+ * collapsing accidental spaces or line breaks inside the token.
+ */
+export function normalizeLicenseKey(raw: string): string {
+  const outer = raw.trim().replace(/^[\s"'“”‘’`]+|[\s"'“”‘’`]+$/g, '');
+  if (!outer) return '';
+
+  const prefixMatch = outer.match(/FOLIO-1\s*\./);
+  if (!prefixMatch || prefixMatch.index === undefined) {
+    return outer;
+  }
+
+  const afterPrefix = outer.slice(prefixMatch.index + prefixMatch[0].length);
+  const dotIdx = afterPrefix.indexOf('.');
+  if (dotIdx < 0) {
+    return `FOLIO-1.${afterPrefix.replace(/\s+/g, '')}`;
+  }
+
+  const rawPayload = afterPrefix.slice(0, dotIdx);
+  const payload = rawPayload.replace(/\s+/g, '');
+
+  // Stitch signature base64url fragments across accidental spaces/single newlines
+  // without swallowing trailing prose after the key.
+  const rest = afterPrefix.slice(dotIdx + 1);
+  let sig = '';
+  let cursor = 0;
+  while (cursor < rest.length && sig.length < P256_SIG_B64URL_LENGTH) {
+    const chunk = rest.slice(cursor);
+    const wsMatch = chunk.match(/^[ \t\r\n]+/);
+    if (wsMatch) {
+      // A blank line ends the wrapped key block.
+      if (/\r?\n[ \t]*\r?\n/.test(wsMatch[0])) break;
+      cursor += wsMatch[0].length;
+      continue;
+    }
+    const tokenMatch = chunk.match(/^[A-Za-z0-9_-]+/);
+    if (!tokenMatch) break;
+    const token = tokenMatch[0];
+    if (sig.length === 0) {
+      sig += token;
+      cursor += token.length;
+    } else if (sig.length + token.length <= P256_SIG_B64URL_LENGTH) {
+      sig += token;
+      cursor += token.length;
+    } else {
+      break;
+    }
+  }
+
+  return `FOLIO-1.${payload}.${sig}`;
+}
+
 export async function verifyLicenseKey(
   rawKey: string,
   publicKeyJwk: JsonWebKey | null = LICENSE_PUBLIC_KEY_JWK
@@ -75,8 +131,8 @@ export async function verifyLicenseKey(
     return { valid: false, reason: 'unavailable' };
   }
 
-  const trimmed = rawKey.trim();
-  const parts = trimmed.split('.');
+  const normalized = normalizeLicenseKey(rawKey);
+  const parts = normalized.split('.');
   if (parts.length !== 3 || parts[0] !== 'FOLIO-1') {
     return { valid: false, reason: 'invalid' };
   }
@@ -151,7 +207,7 @@ export function saveStoredLicenseKey(key: string, storage?: Storage): boolean {
   const store = getSafeStorage(storage);
   if (!store) return false;
   try {
-    store.setItem(LICENSE_STORAGE_KEY, key.trim());
+    store.setItem(LICENSE_STORAGE_KEY, normalizeLicenseKey(key));
     return true;
   } catch {
     return false;

@@ -122,14 +122,22 @@ export function isBlockedHost(hostname: string): boolean {
   return false;
 }
 
+export const INVALID_URL_MESSAGE =
+  'Please enter a valid article URL (for example, https://...).';
+
 export function validatePublicUrl(rawUrl: string): URL {
   const trimmed = rawUrl.trim();
   if (!trimmed) {
-    throw new Error('Please enter a valid URL.');
+    throw new Error(INVALID_URL_MESSAGE);
   }
   const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(trimmed);
   const withProtocol = hasScheme ? trimmed : `https://${trimmed}`;
-  const parsed = new URL(withProtocol);
+  let parsed: URL;
+  try {
+    parsed = new URL(withProtocol);
+  } catch {
+    throw new Error(INVALID_URL_MESSAGE);
+  }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new Error('Only http and https URLs are supported.');
   }
