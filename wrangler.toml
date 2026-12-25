@@ -1,3 +1,19 @@
 name = "folio-card"
 pages_build_output_dir = "dist"
 compatibility_date = "2025-05-01"
+
+# Cloudflare D1 binding for Paddle webhook idempotency & license fulfillment.
+# Live monetization is currently paused; /api/webhooks/paddle fails closed with
+# HTTP 503 until both the DB binding and PADDLE_WEBHOOK_SECRET secret are set.
+#
+# To enable:
+#   1. npx wrangler d1 create folio-card-db
+#   2. Replace <REPLACE_WITH_D1_DATABASE_ID> below and uncomment the block
+#   3. npx wrangler d1 migrations apply folio-card-db --remote
+#   4. npx wrangler pages secret put PADDLE_WEBHOOK_SECRET
+#
+# [[d1_databases]]
+# binding = "DB"
+# database_name = "folio-card-db"
+# database_id = "<REPLACE_WITH_D1_DATABASE_ID>"
+# migrations_dir = "migrations"
