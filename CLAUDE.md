@@ -18,10 +18,19 @@ Think **print-magazine editorial craft** paired with a **calm Linear/Notion-grad
 - No over-nested bordered boxes (`> 2` levels of borders). Use surface tonal shifts and crisp `1px` hairlines.
 - No placeholder lorem ipsum or broken stock image URLs.
 
+### Standing Anti-Slop Frontend Standard
+Every landing page, marketing surface, and UI update must satisfy these rules before merging:
+
+1. **Typography scale (max 6 tokens)**: Use at most 6 intentional typographic scale tokens per page (`--text-meta` 12px, `--text-ui` 14px, `--text-body` 16px, `--text-subhead` 20px, `--text-title` 36px, `--text-display` `clamp(38px, 4.4vw, 62px)`). Never scatter arbitrary one-off sizes (`13.5px`, `14.5px`, `18.5px`, etc.) or drop below `12px` for UI/meta text.
+2. **WCAG AA contrast (`>= 4.5:1`)**: Every piece of body copy, label, caption, metadata line, placeholder, and accent text must pass `>= 4.5:1` against every background surface it sits on (`#f8f6f2`, `#f4efe6`, `#ece8e1`, `#ebe7df`). Do not use low-contrast warm grays like `#8a8377`, `#7a746a`, or `#706a60` on light paper surfaces; use `#5c574f` (`--color-ink-secondary`, 5.8–6.6:1) or `#635d53` (`--color-ink-muted`, 5.3–6.0:1).
+3. **No redundant eyebrows, repeated chips, or duplicate captions**: Remove uppercase eyebrow labels above headings that already say the same thing. Do not stamp identical `STUDIO` pill chips or repeated source names on every gallery card—state shared tier or source information once at the section level.
+4. **Consistent `:focus-visible` rings & reduced motion**: Never strip focus outlines (`outline: none` / `focus:outline-none`) without a visible `:focus-visible` replacement. Every link, button, and input shares one consistent `:focus-visible` ring (`2px solid var(--color-accent)` with `2px` offset). Always honor `@media (prefers-reduced-motion: reduce)`.
+5. **Editorial restraint**: Preserve the Newsreader + Geist palette, warm paper grain, and hairline layout discipline. Zero SaaS chrome, gradients, or decorative clutter.
+
 ### Studio Chrome Palette
 - Desk / Canvas Stage: warm archival stone (`#ECE8E1`) with ultra-subtle radial vignette so both cream paper cards and `#121214` dark cards sit like physical prints on a drafting table.
 - Sidebar & Topbar: crisp alabaster (`#F8F6F2`) with subtle warm hairlines (`#DFDAD0`).
-- UI Ink: deep carbon (`#1B1A18`), secondary (`#5F5B54`), muted (`#8A8479`).
+- UI Ink: deep carbon (`#1B1A18`), secondary (`#5C574F`), muted (`#635D53`).
 - UI Accent: understated ink terracotta/umber (`#A34A32`) or deep editorial graphite (`#1B1A18`) for active controls.
 
 ### Typography

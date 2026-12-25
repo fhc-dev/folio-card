@@ -182,7 +182,7 @@ function BrandMark() {
         </svg>
       </span>
       <span
-        className="text-[19px] leading-none text-[#1b1a18] tracking-[-0.02em]"
+        className="text-subhead leading-none text-ink tracking-[-0.02em]"
         style={{ fontFamily: "'Newsreader', Georgia, serif" }}
       >
         Folio Card
@@ -200,7 +200,7 @@ function SpecimenPlate({
 }) {
   return (
     <figure className={className}>
-      <div className="card-print-shadow rounded-[3px] overflow-hidden bg-[#f8f6f2]">
+      <div className="card-print-shadow rounded-[3px] overflow-hidden bg-panel">
         <img
           src={specimen.src}
           alt={specimen.alt}
@@ -212,24 +212,24 @@ function SpecimenPlate({
         />
       </div>
       <figcaption className="mt-3.5 pt-2.5 border-t border-[#d8d1c5] flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <span className="inline-flex items-center gap-2 whitespace-nowrap">
-          <span className="text-[14px] font-medium text-[#1b1a18] tracking-[-0.01em]">
+        <span className="inline-flex items-baseline gap-2.5 whitespace-nowrap">
+          <span className="text-ui font-medium text-ink tracking-[-0.01em]">
             {specimen.name}
           </span>
-          {isStudioPreset(specimen.id) && (
+          {!isStudioPreset(specimen.id) && (
             <span
-              className="px-1.5 py-[3px] rounded-[3px] border border-[#d8cbb6] bg-[#f4efe6] text-[9.5px] leading-none uppercase tracking-[0.07em] text-[#a34a32]"
+              className="text-meta leading-none uppercase tracking-[0.06em] text-accent"
               style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}
             >
-              Studio
+              Free
             </span>
           )}
         </span>
         <span
-          className="text-[10.5px] text-[#706a60] tracking-[0.03em] uppercase tabular-nums whitespace-nowrap"
+          className="text-meta text-ink-muted tracking-[0.04em] uppercase tabular-nums whitespace-nowrap"
           style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}
         >
-          {specimen.ratio} · {specimen.source}
+          {specimen.ratio}
         </span>
       </figcaption>
     </figure>
@@ -280,7 +280,7 @@ export function LandingPage({ checkoutMode = getCheckoutMode() }: LandingPagePro
   };
 
   return (
-    <div className="min-h-screen w-full bg-[#ece8e1] text-[#1b1a18] relative overflow-x-hidden">
+    <div className="landing-page min-h-screen w-full bg-desk text-ink relative overflow-x-hidden">
       {/* Subtle archival paper grain texture over the entire page */}
       <svg
         aria-hidden="true"
@@ -299,21 +299,21 @@ export function LandingPage({ checkoutMode = getCheckoutMode() }: LandingPagePro
       </svg>
 
       {/* Top header */}
-      <header className="relative z-20 border-b border-[#dfd9cf] bg-[#f8f6f2]/95">
+      <header className="relative z-20 border-b border-hairline bg-panel/95">
         <div className="max-w-[1220px] mx-auto px-5 sm:px-8 h-14 flex items-center justify-between gap-4">
-          <a href="/" className="focus:outline-none focus-visible:ring-2 focus-visible:ring-[#a34a32] rounded-sm">
+          <a href="/" className="rounded-sm">
             <BrandMark />
           </a>
           <div className="flex items-center gap-5 shrink-0">
             <a
               href="/#pricing"
-              className="text-[13px] font-medium text-[#5c574f] hover:text-[#1b1a18] transition-colors shrink-0"
+              className="text-ui font-medium text-ink-secondary hover:text-ink transition-colors shrink-0"
             >
               Pricing
             </a>
             <a
               href="/app"
-              className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#1b1a18] hover:text-[#a34a32] transition-colors shrink-0"
+              className="inline-flex items-center gap-1.5 text-ui font-medium text-ink hover:text-accent transition-colors shrink-0"
             >
               <span>Open studio</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -324,15 +324,15 @@ export function LandingPage({ checkoutMode = getCheckoutMode() }: LandingPagePro
 
       <main className="relative z-10">
         {/* Hero section on the archival drafting table */}
-        <section className="studio-stage border-b border-[#dfd9cf]">
+        <section className="studio-stage border-b border-hairline">
           <div className="max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-10 xl:px-[72px] pt-2.5 sm:pt-3.5 pb-0 lg:pb-11">
             {/* Folio line */}
             <div
-              className="pb-2.5 sm:pb-3 border-b border-[#d8d1c5] flex items-center justify-between gap-3 text-[10px] sm:text-[11px] uppercase tracking-[0.09em] text-[#706a60]"
+              className="pb-2.5 sm:pb-3 border-b border-[#d8d1c5] flex items-center justify-between gap-3 text-meta uppercase tracking-[0.08em] text-ink-muted"
               style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}
             >
               <span className="truncate">Quote and list cards</span>
-              <span className="hidden sm:inline text-[#a34a32] shrink-0">For Substack writers</span>
+              <span className="hidden sm:inline text-accent shrink-0">For Substack writers</span>
               <span className="shrink-0 tabular-nums">Notes · X · LinkedIn</span>
             </div>
 
@@ -340,14 +340,14 @@ export function LandingPage({ checkoutMode = getCheckoutMode() }: LandingPagePro
             <div className="pt-4 pb-4 sm:pt-9 sm:pb-8 lg:pt-9 lg:pb-8 border-b border-[#d8d1c5] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5 sm:gap-6 lg:gap-10">
               <div className="min-w-0">
                 <h1
-                  className="text-[37px] sm:text-[52px] lg:text-[54px] xl:text-[62px] font-normal leading-[1.03] tracking-[-0.025em] text-[#1b1a18]"
+                  className="text-display font-normal leading-[1.03] tracking-[-0.025em] text-ink"
                   style={{ fontFamily: "'Newsreader', Georgia, serif" }}
                 >
                   The sentences you pick
                   <br />
                   become the card.
                 </h1>
-                <p className="mt-2 sm:mt-3 text-[14.5px] sm:text-[16px] leading-[1.45] text-[#555048]">
+                <p className="mt-2 sm:mt-3 text-body leading-[1.5] text-ink-secondary">
                   Your words stay exactly as you wrote them.
                 </p>
               </div>
@@ -360,8 +360,8 @@ export function LandingPage({ checkoutMode = getCheckoutMode() }: LandingPagePro
                   <label htmlFor="hero-url-input" className="sr-only">
                     Substack or blog article URL
                   </label>
-                  <div className="flex-1 flex items-center gap-2 bg-[#f8f6f2] border border-[#d6cfc3] focus-within:border-[#1b1a18]/60 rounded-[6px] pl-3 pr-2.5 h-10 sm:h-11 transition-colors min-w-0">
-                    <Link2 className="w-4 h-4 text-[#8a8377] shrink-0" />
+                  <div className="flex-1 flex items-center gap-2 bg-panel border border-[#d6cfc3] focus-within:border-ink/60 rounded-[6px] pl-3 pr-2.5 h-10 sm:h-11 transition-colors min-w-0">
+                    <Link2 className="w-4 h-4 text-ink-muted shrink-0" />
                     <input
                       id="hero-url-input"
                       type="text"
@@ -369,12 +369,12 @@ export function LandingPage({ checkoutMode = getCheckoutMode() }: LandingPagePro
                       value={urlValue}
                       onChange={(e) => setUrlValue(e.target.value)}
                       placeholder="yourname.substack.com/p/..."
-                      className="w-full bg-transparent text-[13.5px] sm:text-[14px] text-[#1b1a18] placeholder:text-[#8a8377] outline-none min-w-0"
+                      className="w-full bg-transparent text-ui text-ink placeholder:text-ink-muted min-w-0"
                     />
                   </div>
                   <button
                     type="submit"
-                    className="h-10 sm:h-11 px-4 sm:px-5 rounded-[6px] bg-[#1b1a18] text-[#f8f6f2] text-[13.5px] sm:text-[14px] font-medium inline-flex items-center justify-center gap-1.5 hover:bg-[#322f2a] transition-colors cursor-pointer shrink-0"
+                    className="h-10 sm:h-11 px-4 sm:px-5 rounded-[6px] bg-ink text-panel text-ui font-medium inline-flex items-center justify-center gap-1.5 hover:bg-[#322f2a] transition-colors cursor-pointer shrink-0"
                   >
                     <span>Import</span>
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -385,12 +385,12 @@ export function LandingPage({ checkoutMode = getCheckoutMode() }: LandingPagePro
                 <div className="hidden sm:flex mt-3.5 flex-wrap items-center gap-4">
                   <a
                     href="/app"
-                    className="h-9 px-4 rounded-[6px] bg-[#f8f6f2] border border-[#c9c1b3] text-[13px] font-medium text-[#1b1a18] hover:bg-[#efebe3] hover:border-[#b3aa9a] transition-colors inline-flex items-center justify-center gap-1.5"
+                    className="h-9 px-4 rounded-[6px] bg-panel border border-[#c9c1b3] text-ui font-medium text-ink hover:bg-[#efebe3] hover:border-[#b3aa9a] transition-colors inline-flex items-center justify-center gap-1.5"
                   >
                     <span>Try sample essay</span>
                   </a>
                   <span
-                    className="text-[11px] uppercase tracking-[0.06em] text-[#7a746a] tabular-nums"
+                    className="text-meta uppercase tracking-[0.06em] text-ink-muted tabular-nums"
                     style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}
                   >
                     1:1 · 16:9 · 4:5
@@ -404,16 +404,16 @@ export function LandingPage({ checkoutMode = getCheckoutMode() }: LandingPagePro
               {/* Left column: manuscript */}
               <div className="flex flex-col justify-between min-w-0">
                 <div>
-                  <div className="h-px w-full bg-[#1b1a18] mb-3" aria-hidden="true" />
+                  <div className="h-px w-full bg-ink mb-3" aria-hidden="true" />
                   <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
                     <span
-                      className="text-[10.5px] uppercase tracking-[0.09em] text-[#a34a32] shrink-0"
+                      className="text-meta uppercase tracking-[0.08em] text-accent shrink-0"
                       style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}
                     >
                       {HERO_DEMO.publication}
                     </span>
                     <span
-                      className="italic text-[17px] xl:text-[18.5px] leading-[1.2] text-[#1b1a18]"
+                      className="italic text-subhead leading-[1.2] text-ink"
                       style={{ fontFamily: "'Newsreader', Georgia, serif" }}
                     >
                       {HERO_DEMO.essayTitle}
@@ -421,7 +421,7 @@ export function LandingPage({ checkoutMode = getCheckoutMode() }: LandingPagePro
                   </div>
 
                   <p
-                    className="mt-3.5 xl:mt-4 text-[18.5px] xl:text-[21px] leading-[1.42] text-[#1b1a18]"
+                    className="mt-3.5 xl:mt-4 text-subhead leading-[1.42] text-ink"
                     style={{ fontFamily: "'Newsreader', Georgia, serif" }}
                   >
                     <span
@@ -439,7 +439,7 @@ export function LandingPage({ checkoutMode = getCheckoutMode() }: LandingPagePro
                   </p>
 
                   <p
-                    className="mt-3.5 xl:mt-4 text-[18.5px] xl:text-[21px] leading-[1.62] text-[#6f695f]"
+                    className="mt-3.5 xl:mt-4 text-subhead leading-[1.58] text-ink-secondary"
                     style={{ fontFamily: "'Newsreader', Georgia, serif" }}
                   >
                     {HERO_DEMO.followingParagraph}
@@ -447,11 +447,11 @@ export function LandingPage({ checkoutMode = getCheckoutMode() }: LandingPagePro
                 </div>
 
                 <div className="mt-4 pt-2 flex items-baseline justify-between gap-3">
-                  <span className="text-[12.5px] font-medium text-[#1b1a18] whitespace-nowrap">
+                  <span className="text-ui font-medium text-ink whitespace-nowrap">
                     The essay
                   </span>
                   <span
-                    className="text-[10px] uppercase tracking-[0.06em] text-[#706a60] shrink-0 whitespace-nowrap"
+                    className="text-meta uppercase tracking-[0.05em] text-ink-muted shrink-0 whitespace-nowrap"
                     style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}
                   >
                     One paragraph picked
@@ -476,14 +476,14 @@ export function LandingPage({ checkoutMode = getCheckoutMode() }: LandingPagePro
                 </div>
 
                 <div className="mt-4 pt-2 flex items-baseline justify-between gap-3">
-                  <span className="text-[12.5px] font-medium text-[#1b1a18] whitespace-nowrap">
-                    The card · Photo card
+                  <span className="text-ui font-medium text-ink whitespace-nowrap">
+                    The card
                   </span>
                   <span
-                    className="text-[10px] uppercase tracking-[0.06em] text-[#706a60] tabular-nums shrink-0 whitespace-nowrap"
+                    className="text-meta uppercase tracking-[0.05em] text-ink-muted tabular-nums shrink-0 whitespace-nowrap"
                     style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}
                   >
-                    16:9 · {HERO_DEMO.publication}
+                    Photo + Cover Palette · 16:9
                   </span>
                 </div>
               </div>
@@ -491,21 +491,21 @@ export function LandingPage({ checkoutMode = getCheckoutMode() }: LandingPagePro
 
             {/* Stacked mobile and tablet layout (below 1024px) */}
             <div className="lg:hidden pt-3 sm:pt-6">
-              <div className="h-px w-full bg-[#1b1a18] mb-2.5" aria-hidden="true" />
+              <div className="h-px w-full bg-ink mb-2.5" aria-hidden="true" />
               <p
-                className="text-[10px] sm:text-[10.5px] uppercase tracking-[0.09em] text-[#a34a32]"
+                className="text-meta uppercase tracking-[0.08em] text-accent"
                 style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}
               >
                 {HERO_DEMO.publication}
               </p>
               <p
-                className="mt-1 italic text-[17px] sm:text-[19px] leading-[1.2] text-[#1b1a18]"
+                className="mt-1 italic text-subhead leading-[1.2] text-ink"
                 style={{ fontFamily: "'Newsreader', Georgia, serif" }}
               >
                 {HERO_DEMO.essayTitle}
               </p>
               <p
-                className="mt-2.5 sm:mt-3 text-[15.5px] sm:text-[18.5px] leading-[1.46] text-[#1b1a18] max-w-[60ch]"
+                className="mt-2.5 sm:mt-3 text-body leading-[1.5] text-ink max-w-[60ch]"
                 style={{ fontFamily: "'Newsreader', Georgia, serif", textWrap: 'pretty' }}
               >
                 <span
@@ -537,48 +537,42 @@ export function LandingPage({ checkoutMode = getCheckoutMode() }: LandingPagePro
         </section>
 
         {/* How it works — simple numbered list with hairlines */}
-        <section className="bg-[#f8f6f2] border-b border-[#dfd9cf]">
+        <section className="bg-panel border-b border-hairline">
           <div className="max-w-[1220px] mx-auto px-5 sm:px-8 py-16 sm:py-22">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12">
               <div className="lg:col-span-4">
-                <p
-                  className="text-[11px] uppercase tracking-[0.1em] text-[#7a746a]"
-                  style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}
-                >
-                  How it works
-                </p>
                 <h2
-                  className="mt-3 text-[34px] sm:text-[40px] font-normal leading-[1.08] tracking-[-0.02em] text-[#1b1a18]"
+                  className="text-title font-normal leading-[1.08] tracking-[-0.02em] text-ink"
                   style={{ fontFamily: "'Newsreader', Georgia, serif" }}
                 >
                   From essay to card in three steps.
                 </h2>
               </div>
 
-              <ol className="lg:col-span-8 border-t border-[#dfd9cf]">
+              <ol className="lg:col-span-8 border-t border-hairline">
                 {HOW_IT_WORKS_STEPS.map((step) => (
                   <li
                     key={step.number}
-                    className="grid grid-cols-1 md:grid-cols-[1fr_268px] gap-4 md:gap-8 py-7 border-b border-[#dfd9cf] items-center"
+                    className="grid grid-cols-1 md:grid-cols-[1fr_268px] gap-4 md:gap-8 py-7 border-b border-hairline items-center"
                   >
                     <div className="grid grid-cols-[44px_1fr] sm:grid-cols-[52px_1fr] gap-4 items-baseline min-w-0">
                       <span
-                        className="text-[13px] text-[#a34a32] tabular-nums tracking-[0.04em]"
+                        className="text-meta text-accent tabular-nums tracking-[0.04em]"
                         style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}
                       >
                         {step.number}
                       </span>
                       <div className="min-w-0">
-                        <h3 className="text-[19px] sm:text-[21px] font-medium text-[#1b1a18] tracking-[-0.015em]">
+                        <h3 className="text-subhead font-medium text-ink tracking-[-0.015em]">
                           {step.title}
                         </h3>
-                        <p className="mt-1.5 text-[15px] leading-[1.6] text-[#5c574f] max-w-[46ch]">
+                        <p className="mt-1.5 text-body leading-[1.6] text-ink-secondary max-w-[46ch]">
                           {step.detail}
                         </p>
                       </div>
                     </div>
                     <div className="pl-[60px] sm:pl-[68px] md:pl-0 w-full max-w-[340px] md:max-w-none">
-                      <div className="rounded-[5px] overflow-hidden border border-[#dfd9cf] bg-[#f8f6f2]">
+                      <div className="rounded-[5px] overflow-hidden border border-hairline bg-panel">
                         <img
                           src={step.visual.src}
                           alt={step.visual.alt}
@@ -598,25 +592,20 @@ export function LandingPage({ checkoutMode = getCheckoutMode() }: LandingPagePro
         </section>
 
         {/* Presets — 5 real exported specimens in a varied editorial spread */}
-        <section className="studio-stage border-b border-[#dfd9cf]">
+        <section className="studio-stage border-b border-hairline">
           <div className="max-w-[1220px] mx-auto px-5 sm:px-8 py-16 sm:py-24">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-10 border-b border-[#d8d1c5]">
               <div>
-                <p
-                  className="text-[11px] uppercase tracking-[0.1em] text-[#7a746a]"
-                  style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}
-                >
-                  Five presets
-                </p>
                 <h2
-                  className="mt-3 text-[34px] sm:text-[42px] font-normal leading-[1.06] tracking-[-0.02em] text-[#1b1a18]"
+                  className="text-title font-normal leading-[1.08] tracking-[-0.02em] text-ink"
                   style={{ fontFamily: "'Newsreader', Georgia, serif" }}
                 >
                   Built for essays, excerpts, and lists.
                 </h2>
               </div>
-              <p className="text-[14px] leading-[1.55] text-[#5c574f] max-w-[38ch]">
-                Real exports from the Folio Card studio, rendered across 1:1, 16:9, and 4:5.
+              <p className="text-ui leading-[1.55] text-ink-secondary max-w-[44ch]">
+                Real exports from the sample essay (Commonplace Dispatch). Editorial Paper is free;
+                the other four presets come with Studio.
               </p>
             </div>
 
@@ -645,58 +634,52 @@ export function LandingPage({ checkoutMode = getCheckoutMode() }: LandingPagePro
         </section>
 
         {/* Pricing */}
-        <section id="pricing" className="bg-[#f8f6f2] border-b border-[#dfd9cf]">
+        <section id="pricing" className="bg-panel border-b border-hairline">
           <div className="max-w-[1220px] mx-auto px-5 sm:px-8 py-16 sm:py-22">
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-10 border-b border-[#dfd9cf]">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-10 border-b border-hairline">
               <div>
-                <p
-                  className="text-[11px] uppercase tracking-[0.1em] text-[#7a746a]"
-                  style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}
-                >
-                  Pricing
-                </p>
                 <h2
-                  className="mt-3 text-[34px] sm:text-[42px] font-normal leading-[1.06] tracking-[-0.02em] text-[#1b1a18]"
+                  className="text-title font-normal leading-[1.08] tracking-[-0.02em] text-ink"
                   style={{ fontFamily: "'Newsreader', Georgia, serif" }}
                 >
                   Pay once. Keep the studio.
                 </h2>
               </div>
-              <p className="text-[14.5px] leading-[1.58] text-[#5c574f] max-w-[40ch]">
+              <p className="text-ui leading-[1.58] text-ink-secondary max-w-[40ch]">
                 No subscription and no watermark. Every card you export is yours to post under your
                 own name.
               </p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 border-b border-[#dfd9cf]">
+            <div className="grid grid-cols-1 md:grid-cols-2 border-b border-hairline">
               {/* Free column */}
-              <div className="py-10 md:pr-12 border-b md:border-b-0 md:border-r border-[#dfd9cf] flex flex-col">
+              <div className="py-10 md:pr-12 border-b md:border-b-0 md:border-r border-hairline flex flex-col">
                 <div className="flex items-baseline justify-between gap-4">
                   <h3
-                    className="text-[24px] font-normal tracking-[-0.015em] text-[#1b1a18]"
+                    className="text-subhead font-normal tracking-[-0.015em] text-ink"
                     style={{ fontFamily: "'Newsreader', Georgia, serif" }}
                   >
                     Free
                   </h3>
                   <span
-                    className="text-[36px] leading-none tracking-[-0.025em] text-[#1b1a18] tabular-nums"
+                    className="text-title leading-none tracking-[-0.025em] text-ink tabular-nums"
                     style={{ fontFamily: "'Newsreader', Georgia, serif" }}
                   >
                     $0
                   </span>
                 </div>
-                <p className="mt-2.5 text-[14.5px] leading-[1.55] text-[#5c574f]">
+                <p className="mt-2.5 text-body leading-[1.55] text-ink-secondary">
                   Everything you need to make one good card.
                 </p>
                 <ul className="mt-6 pt-5 border-t border-[#e5dfd5] space-y-2.5 flex-1">
                   {FREE_TIER_ITEMS.map((item) => (
                     <li
                       key={item}
-                      className="flex items-baseline gap-3 text-[14.5px] leading-[1.5] text-[#2f2c27]"
+                      className="flex items-baseline gap-3 text-body leading-[1.5] text-[#2f2c27]"
                     >
                       <span
                         aria-hidden="true"
-                        className="text-[#8a8275] text-[12px] shrink-0"
+                        className="text-ink-muted text-meta shrink-0"
                         style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}
                       >
                         —
@@ -708,7 +691,7 @@ export function LandingPage({ checkoutMode = getCheckoutMode() }: LandingPagePro
                 <div className="mt-8">
                   <a
                     href="/app"
-                    className="h-11 px-5 rounded-[6px] border border-[#cfc7b9] text-[#1b1a18] text-[14px] font-medium inline-flex items-center justify-center gap-2 hover:bg-[#efebe3] transition-colors"
+                    className="h-11 px-5 rounded-[6px] border border-[#cfc7b9] text-ink text-ui font-medium inline-flex items-center justify-center gap-2 hover:bg-[#efebe3] transition-colors"
                   >
                     <span>Open the studio</span>
                     <ArrowRight className="w-4 h-4" />
@@ -720,38 +703,38 @@ export function LandingPage({ checkoutMode = getCheckoutMode() }: LandingPagePro
               <div className="py-10 md:pl-12 flex flex-col">
                 <div className="flex items-baseline justify-between gap-4">
                   <h3
-                    className="text-[24px] font-normal tracking-[-0.015em] text-[#1b1a18]"
+                    className="text-subhead font-normal tracking-[-0.015em] text-ink"
                     style={{ fontFamily: "'Newsreader', Georgia, serif" }}
                   >
                     Studio license
                   </h3>
                   <div className="flex items-baseline gap-2 shrink-0">
                     <span
-                      className="text-[36px] leading-none tracking-[-0.025em] text-[#1b1a18] tabular-nums"
+                      className="text-title leading-none tracking-[-0.025em] text-ink tabular-nums"
                       style={{ fontFamily: "'Newsreader', Georgia, serif" }}
                     >
                       $49
                     </span>
                     <span
-                      className="text-[11px] uppercase tracking-[0.06em] text-[#a34a32]"
+                      className="text-meta uppercase tracking-[0.06em] text-accent"
                       style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}
                     >
                       launch price
                     </span>
                   </div>
                 </div>
-                <p className="mt-2.5 text-[14.5px] leading-[1.55] text-[#5c574f]">
+                <p className="mt-2.5 text-body leading-[1.55] text-ink-secondary">
                   One payment. No renewal.
                 </p>
                 <ul className="mt-6 pt-5 border-t border-[#e5dfd5] space-y-2.5 flex-1">
                   {STUDIO_TIER_ITEMS.map((item) => (
                     <li
                       key={item}
-                      className="flex items-baseline gap-3 text-[14.5px] leading-[1.5] text-[#2f2c27]"
+                      className="flex items-baseline gap-3 text-body leading-[1.5] text-[#2f2c27]"
                     >
                       <span
                         aria-hidden="true"
-                        className="text-[#a34a32] text-[12px] shrink-0"
+                        className="text-accent text-meta shrink-0"
                         style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}
                       >
                         —
@@ -763,7 +746,7 @@ export function LandingPage({ checkoutMode = getCheckoutMode() }: LandingPagePro
                 <div className="mt-8 space-y-3">
                   {isDemoMode ? (
                     <div className="space-y-3">
-                      <p className="text-[12.5px] leading-[1.55] text-[#5c574f]">
+                      <p className="text-ui leading-[1.55] text-ink-secondary">
                         Live checkout is currently paused for portfolio preview. Try every Studio
                         feature for this browser session—no payment or fake license key is stored.
                       </p>
@@ -771,7 +754,7 @@ export function LandingPage({ checkoutMode = getCheckoutMode() }: LandingPagePro
                         id="pricing-enable-preview-btn"
                         type="button"
                         onClick={handleEnablePreview}
-                        className="h-11 px-5 rounded-[6px] bg-[#1b1a18] text-[#f8f6f2] text-[14px] font-medium inline-flex items-center justify-center gap-2 hover:bg-[#322f2a] transition-colors cursor-pointer"
+                        className="h-11 px-5 rounded-[6px] bg-ink text-panel text-ui font-medium inline-flex items-center justify-center gap-2 hover:bg-[#322f2a] transition-colors cursor-pointer"
                       >
                         <span>Enable Studio Preview (this session)</span>
                         <ArrowRight className="w-4 h-4 shrink-0" />
@@ -785,7 +768,7 @@ export function LandingPage({ checkoutMode = getCheckoutMode() }: LandingPagePro
                           type="button"
                           onClick={handleGetLicense}
                           disabled={isOpeningCheckout}
-                          className="h-11 px-5 rounded-[6px] bg-[#1b1a18] text-[#f8f6f2] text-[14px] font-medium inline-flex items-center justify-center gap-2 hover:bg-[#322f2a] disabled:opacity-60 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                          className="h-11 px-5 rounded-[6px] bg-ink text-panel text-ui font-medium inline-flex items-center justify-center gap-2 hover:bg-[#322f2a] disabled:opacity-60 disabled:cursor-not-allowed transition-colors cursor-pointer"
                         >
                           <span>Get a license</span>
                           <ArrowRight className="w-4 h-4" />
@@ -794,17 +777,17 @@ export function LandingPage({ checkoutMode = getCheckoutMode() }: LandingPagePro
                           <p
                             id="pricing-checkout-error"
                             role="alert"
-                            className="mt-2.5 text-[12.5px] text-[#8f3822] leading-snug"
+                            className="mt-2.5 text-ui text-[#8f3822] leading-snug"
                           >
                             {checkoutError}
                           </p>
                         )}
                       </div>
-                      <p className="text-[12.5px] leading-[1.55] text-[#6d675d]">
+                      <p className="text-ui leading-[1.55] text-ink-secondary">
                         License key is emailed within 24 hours of purchase. Questions?{' '}
                         <a
                           href={`mailto:${SUPPORT_EMAIL}`}
-                          className="underline underline-offset-2 hover:text-[#1b1a18] transition-colors"
+                          className="underline underline-offset-2 hover:text-ink transition-colors"
                         >
                           {SUPPORT_EMAIL}
                         </a>
@@ -812,12 +795,12 @@ export function LandingPage({ checkoutMode = getCheckoutMode() }: LandingPagePro
                       </p>
                     </>
                   )}
-                  <p className="text-[12.5px] leading-[1.4] text-[#5c574f]">
+                  <p className="text-ui leading-[1.4] text-ink-secondary">
                     Already have a key?{' '}
                     <a
                       id="pricing-enter-key-link"
                       href="/app?unlock=1"
-                      className="font-medium text-[#1b1a18] underline underline-offset-2 hover:text-[#a34a32] transition-colors"
+                      className="font-medium text-ink underline underline-offset-2 hover:text-accent transition-colors"
                     >
                       Enter license key
                     </a>
@@ -826,7 +809,7 @@ export function LandingPage({ checkoutMode = getCheckoutMode() }: LandingPagePro
               </div>
             </div>
 
-            <p className="mt-6 text-[13px] leading-[1.55] text-[#6d675d]">
+            <p className="mt-6 text-ui leading-[1.55] text-ink-secondary">
               Your license key lives in your browser. Folio Card has no accounts and keeps nothing
               on a server.
             </p>
@@ -834,28 +817,28 @@ export function LandingPage({ checkoutMode = getCheckoutMode() }: LandingPagePro
         </section>
 
         {/* Principles */}
-        <section className="bg-[#f8f6f2] border-b border-[#dfd9cf]">
+        <section className="bg-panel border-b border-hairline">
           <div className="max-w-[1220px] mx-auto px-5 sm:px-8 py-16 sm:py-20">
-            <p
-              className="text-[11px] uppercase tracking-[0.1em] text-[#7a746a]"
+            <h2
+              className="text-meta font-normal uppercase tracking-[0.09em] text-ink-muted"
               style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}
             >
               Principles
-            </p>
-            <div className="mt-6 border-t border-[#dfd9cf]">
+            </h2>
+            <div className="mt-6 border-t border-hairline">
               {PRINCIPLES.map((item) => (
                 <div
                   key={item.label}
-                  className="grid grid-cols-1 sm:grid-cols-[140px_1fr] gap-2 sm:gap-8 py-6 border-b border-[#dfd9cf] items-baseline"
+                  className="grid grid-cols-1 sm:grid-cols-[140px_1fr] gap-2 sm:gap-8 py-6 border-b border-hairline items-baseline"
                 >
                   <span
-                    className="text-[11px] uppercase tracking-[0.08em] text-[#7a746a]"
+                    className="text-meta uppercase tracking-[0.08em] text-ink-muted"
                     style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}
                   >
                     {item.label}
                   </span>
                   <p
-                    className="text-[22px] sm:text-[26px] leading-[1.28] tracking-[-0.015em] text-[#1b1a18]"
+                    className="text-subhead leading-[1.35] tracking-[-0.015em] text-ink"
                     style={{ fontFamily: "'Newsreader', Georgia, serif" }}
                   >
                     {item.statement}
@@ -871,7 +854,7 @@ export function LandingPage({ checkoutMode = getCheckoutMode() }: LandingPagePro
           <div className="max-w-[1220px] mx-auto px-5 sm:px-8 py-20 sm:py-24 flex flex-col sm:flex-row sm:items-end justify-between gap-8">
             <div>
               <h2
-                className="text-[36px] sm:text-[46px] font-normal leading-[1.06] tracking-[-0.022em] text-[#1b1a18] max-w-[18ch]"
+                className="text-title font-normal leading-[1.08] tracking-[-0.02em] text-ink max-w-[18ch]"
                 style={{ fontFamily: "'Newsreader', Georgia, serif" }}
               >
                 Paste your essay link and pick the lines.
@@ -879,7 +862,7 @@ export function LandingPage({ checkoutMode = getCheckoutMode() }: LandingPagePro
             </div>
             <a
               href="/app"
-              className="h-12 px-7 rounded-[6px] bg-[#1b1a18] text-[#f8f6f2] text-[15px] font-medium inline-flex items-center justify-center gap-2 hover:bg-[#322f2a] transition-colors shrink-0 self-start sm:self-auto"
+              className="h-12 px-7 rounded-[6px] bg-ink text-panel text-body font-medium inline-flex items-center justify-center gap-2 hover:bg-[#322f2a] transition-colors shrink-0 self-start sm:self-auto"
             >
               <span>Open the studio</span>
               <ArrowRight className="w-4 h-4" />
@@ -889,28 +872,28 @@ export function LandingPage({ checkoutMode = getCheckoutMode() }: LandingPagePro
       </main>
 
       {/* Footer */}
-      <footer className="relative z-10 border-t border-[#dfd9cf] bg-[#f8f6f2]">
+      <footer className="relative z-10 border-t border-hairline bg-panel">
         <div className="max-w-[1220px] mx-auto px-5 sm:px-8 py-5 min-h-16 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
           <span
-            className="text-[16px] text-[#1b1a18] tracking-[-0.015em] shrink-0"
+            className="text-body text-ink tracking-[-0.015em] shrink-0"
             style={{ fontFamily: "'Newsreader', Georgia, serif" }}
           >
             Folio Card
           </span>
           <nav
             aria-label="Footer"
-            className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px] font-medium text-[#5c574f]"
+            className="flex flex-wrap items-center gap-x-5 gap-y-2 text-ui font-medium text-ink-secondary"
           >
-            <a href="/refund.html" className="hover:text-[#1b1a18] transition-colors">
+            <a href="/refund.html" className="hover:text-ink transition-colors">
               Refund policy
             </a>
-            <a href="/terms.html" className="hover:text-[#1b1a18] transition-colors">
+            <a href="/terms.html" className="hover:text-ink transition-colors">
               Terms
             </a>
-            <a href="/privacy.html" className="hover:text-[#1b1a18] transition-colors">
+            <a href="/privacy.html" className="hover:text-ink transition-colors">
               Privacy
             </a>
-            <a href="/app" className="text-[#1b1a18] hover:text-[#a34a32] transition-colors">
+            <a href="/app" className="text-ink hover:text-accent transition-colors">
               Open studio
             </a>
           </nav>

@@ -70,13 +70,20 @@
   --font-sans-swiss: 'Geist', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono-tech: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
+  --text-meta: 0.75rem;
+  --text-ui: 0.875rem;
+  --text-body: 1rem;
+  --text-subhead: 1.25rem;
+  --text-title: 2.25rem;
+  --text-display: clamp(2.375rem, 4.4vw, 3.875rem);
+
   --color-desk: #ece8e1;
   --color-panel: #f8f6f2;
   --color-panel-hover: #f0ece5;
   --color-hairline: #dfd9cf;
   --color-ink: #1b1a18;
   --color-ink-secondary: #5c574f;
-  --color-ink-muted: #8a8377;
+  --color-ink-muted: #635d53;
   --color-accent: #a34a32;
 }
 
@@ -167,4 +174,27 @@ body {
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Consistent keyboard focus ring across every landing-page control */
+.landing-page :where(a, button, input, textarea, select):focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.landing-page #hero-url-input:focus-visible {
+  outline-offset: 0;
+}
+
+/* Respect user motion preferences across the app */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
