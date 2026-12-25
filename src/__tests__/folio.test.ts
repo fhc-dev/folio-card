@@ -54,7 +54,15 @@ import {
   PADDLE_SCRIPT_URL,
   setCheckoutCompletedHandler,
 } from '../lib/paddle';
+import {
+  clearStudioPreview,
+  getCheckoutMode,
+  loadStudioPreview,
+  saveStudioPreview,
+  STUDIO_PREVIEW_STORAGE_KEY,
+} from '../lib/checkoutMode';
 import { LandingPage } from '../components/LandingPage';
+import { TopBar } from '../components/TopBar';
 import { UnlockDialog } from '../components/UnlockDialog';
 import type { EssayBlock, ImportedEssay, PresetId } from '../types/folio';
 
@@ -770,7 +778,9 @@ describe('entitlements & offline Studio license verification', () => {
     expect(PADDLE_PRICE_ID).toBe('pri_01mamvfhg4wpa9dvdtrk38ehyn');
     expect(CHECKOUT_LOAD_ERROR).toBe("Checkout couldn't load. Please try again.");
 
-    const landingHtml = renderToStaticMarkup(createElement(LandingPage));
+    const landingHtml = renderToStaticMarkup(
+      createElement(LandingPage, { checkoutMode: 'paddle' })
+    );
     const landingBtnMatch = landingHtml.match(
       /<button[^>]*id="pricing-get-license-btn"[^>]*>([\s\S]*?)<\/button>/
     );
@@ -785,6 +795,7 @@ describe('entitlements & offline Studio license verification', () => {
     const dialogHtml = renderToStaticMarkup(
       createElement(UnlockDialog, {
         isStudio: false,
+        checkoutMode: 'paddle',
         onClose: () => {},
         onUnlock: async () => ({ ok: false, message: "That key isn't valid." }),
         onRemoveLicense: () => {},
@@ -800,6 +811,78 @@ describe('entitlements & offline Studio license verification', () => {
     expect(dialogHtml).toContain('Don’t have a key yet?');
     expect(dialogHtml).toContain('swlee.dev.9511@gmail.com');
     expect(dialogHtml).not.toContain('Licenses open soon');
+  });
+
+  it('defaults to demo checkout mode with session-only Studio Preview and never stores fake license keys', () => {
+    expect(getCheckoutMode(undefined)).toBe('demo');
+    expect(getCheckoutMode('')).toBe('demo');
+    expect(getCheckoutMode('demo')).toBe('demo');
+    expect(getCheckoutMode('anything-else')).toBe('demo');
+    expect(getCheckoutMode('paddle')).toBe('paddle');
+    expect(getCheckoutMode('  PADDLE  ')).toBe('paddle');
+
+    const sessionMem = createMemoryStorage();
+    const localMem = createMemoryStorage();
+    expect(loadStudioPreview(sessionMem)).toBe(false);
+    expect(saveStudioPreview(true, sessionMem)).toBe(true);
+    expect(sessionMem.getItem(STUDIO_PREVIEW_STORAGE_KEY)).toBe('1');
+    expect(loadStudioPreview(sessionMem)).toBe(true);
+    expect(loadStoredLicenseKey(localMem)).toBeNull();
+    expect(localMem.length).toBe(0);
+    expect(clearStudioPreview(sessionMem)).toBe(true);
+    expect(loadStudioPreview(sessionMem)).toBe(false);
+
+    // Default LandingPage renders honest demo preview notice without Paddle checkout CTA
+    const demoLandingHtml = renderToStaticMarkup(createElement(LandingPage));
+    expect(demoLandingHtml).toContain('id="pricing-enable-preview-btn"');
+    expect(demoLandingHtml).toContain('Enable Studio Preview (this session)');
+    expect(demoLandingHtml).toContain('paused for portfolio preview');
+    expect(demoLandingHtml).not.toContain('id="pricing-get-license-btn"');
+    expect(demoLandingHtml).toContain('href="/app?unlock=1"');
+
+    // Default UnlockDialog shows session preview CTA while keeping offline key input
+    const demoDialogHtml = renderToStaticMarkup(
+      createElement(UnlockDialog, {
+        isStudio: false,
+        onClose: () => {},
+        onUnlock: async () => ({ ok: false, message: "That key isn't valid." }),
+        onRemoveLicense: () => {},
+      })
+    );
+    expect(demoDialogHtml).toContain('id="unlock-enable-preview-btn"');
+    expect(demoDialogHtml).toContain('Enable Studio Preview (this session)');
+    expect(demoDialogHtml).toContain('id="license-key-input"');
+    expect(demoDialogHtml).not.toContain('id="unlock-get-license-btn"');
+
+    // Active preview UnlockDialog shows Exit preview mode instead of Remove license
+    const activePreviewDialogHtml = renderToStaticMarkup(
+      createElement(UnlockDialog, {
+        isStudio: true,
+        isPreviewMode: true,
+        onClose: () => {},
+        onUnlock: async () => ({ ok: false, message: "That key isn't valid." }),
+        onRemoveLicense: () => {},
+      })
+    );
+    expect(activePreviewDialogHtml).toContain('id="exit-preview-btn"');
+    expect(activePreviewDialogHtml).toContain('Exit preview mode');
+    expect(activePreviewDialogHtml).not.toContain('id="remove-license-btn"');
+
+    // TopBar shows subtle Preview label during session preview mode
+    const previewTopBarHtml = renderToStaticMarkup(
+      createElement(TopBar, {
+        activeMode: 'import',
+        onModeChange: () => {},
+        onImportUrl: () => {},
+        onTrySample: () => {},
+        onOpenUnlock: () => {},
+        isImporting: false,
+        isSampleLoaded: true,
+        isStudio: true,
+        isPreviewMode: true,
+      })
+    );
+    expect(previewTopBarHtml).toContain('>Preview</button>');
   });
 
   it('normalizes pasted license keys with quotes, wrapper text, spaces, and line breaks', async () => {

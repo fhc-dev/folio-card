@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ArrowRight, Link2 } from 'lucide-react';
+import { getCheckoutMode, saveStudioPreview, type CheckoutMode } from '../lib/checkoutMode';
 import { CHECKOUT_LOAD_ERROR, openStudioCheckout } from '../lib/paddle';
 import { isStudioPreset } from '../lib/entitlements';
 import type { PresetId } from '../types/folio';
@@ -235,13 +236,19 @@ function SpecimenPlate({
   );
 }
 
-export function LandingPage() {
+export interface LandingPageProps {
+  checkoutMode?: CheckoutMode;
+}
+
+export function LandingPage({ checkoutMode = getCheckoutMode() }: LandingPageProps) {
   const [urlValue, setUrlValue] = useState('');
   const [isOpeningCheckout, setIsOpeningCheckout] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [confirmedCheckout, setConfirmedCheckout] = useState<{ email?: string } | null>(null);
+  const isDemoMode = checkoutMode !== 'paddle';
 
   const handleGetLicense = async () => {
+    if (isDemoMode) return;
     setCheckoutError(null);
     setIsOpeningCheckout(true);
     try {
@@ -255,6 +262,11 @@ export function LandingPage() {
     } finally {
       setIsOpeningCheckout(false);
     }
+  };
+
+  const handleEnablePreview = () => {
+    saveStudioPreview(true);
+    window.location.assign('/app');
   };
 
   const handleImportSubmit = (e: React.FormEvent) => {
@@ -749,37 +761,57 @@ export function LandingPage() {
                   ))}
                 </ul>
                 <div className="mt-8 space-y-3">
-                  <div>
-                    <button
-                      id="pricing-get-license-btn"
-                      type="button"
-                      onClick={handleGetLicense}
-                      disabled={isOpeningCheckout}
-                      className="h-11 px-5 rounded-[6px] bg-[#1b1a18] text-[#f8f6f2] text-[14px] font-medium inline-flex items-center justify-center gap-2 hover:bg-[#322f2a] disabled:opacity-60 disabled:cursor-not-allowed transition-colors cursor-pointer"
-                    >
-                      <span>Get a license</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
-                    {checkoutError && (
-                      <p
-                        id="pricing-checkout-error"
-                        role="alert"
-                        className="mt-2.5 text-[12.5px] text-[#8f3822] leading-snug"
-                      >
-                        {checkoutError}
+                  {isDemoMode ? (
+                    <div className="space-y-3">
+                      <p className="text-[12.5px] leading-[1.55] text-[#5c574f]">
+                        Live checkout is currently paused for portfolio preview. Try every Studio
+                        feature for this browser session—no payment or fake license key is stored.
                       </p>
-                    )}
-                  </div>
-                  <p className="text-[12.5px] leading-[1.55] text-[#6d675d]">
-                    License key is emailed within 24 hours of purchase. Questions?{' '}
-                    <a
-                      href={`mailto:${SUPPORT_EMAIL}`}
-                      className="underline underline-offset-2 hover:text-[#1b1a18] transition-colors"
-                    >
-                      {SUPPORT_EMAIL}
-                    </a>
-                    .
-                  </p>
+                      <button
+                        id="pricing-enable-preview-btn"
+                        type="button"
+                        onClick={handleEnablePreview}
+                        className="h-11 px-5 rounded-[6px] bg-[#1b1a18] text-[#f8f6f2] text-[14px] font-medium inline-flex items-center justify-center gap-2 hover:bg-[#322f2a] transition-colors cursor-pointer"
+                      >
+                        <span>Enable Studio Preview (this session)</span>
+                        <ArrowRight className="w-4 h-4 shrink-0" />
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <div>
+                        <button
+                          id="pricing-get-license-btn"
+                          type="button"
+                          onClick={handleGetLicense}
+                          disabled={isOpeningCheckout}
+                          className="h-11 px-5 rounded-[6px] bg-[#1b1a18] text-[#f8f6f2] text-[14px] font-medium inline-flex items-center justify-center gap-2 hover:bg-[#322f2a] disabled:opacity-60 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                        >
+                          <span>Get a license</span>
+                          <ArrowRight className="w-4 h-4" />
+                        </button>
+                        {checkoutError && (
+                          <p
+                            id="pricing-checkout-error"
+                            role="alert"
+                            className="mt-2.5 text-[12.5px] text-[#8f3822] leading-snug"
+                          >
+                            {checkoutError}
+                          </p>
+                        )}
+                      </div>
+                      <p className="text-[12.5px] leading-[1.55] text-[#6d675d]">
+                        License key is emailed within 24 hours of purchase. Questions?{' '}
+                        <a
+                          href={`mailto:${SUPPORT_EMAIL}`}
+                          className="underline underline-offset-2 hover:text-[#1b1a18] transition-colors"
+                        >
+                          {SUPPORT_EMAIL}
+                        </a>
+                        .
+                      </p>
+                    </>
+                  )}
                   <p className="text-[12.5px] leading-[1.4] text-[#5c574f]">
                     Already have a key?{' '}
                     <a

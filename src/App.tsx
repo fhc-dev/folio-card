@@ -18,6 +18,12 @@ import {
   slugifyEssayTitle,
 } from './lib/batchExport';
 import { pickDefaultBlock } from './lib/blockScoring';
+import {
+  clearStudioPreview,
+  getCheckoutMode,
+  loadStudioPreview,
+  saveStudioPreview,
+} from './lib/checkoutMode';
 import { canExportPreset } from './lib/entitlements';
 import {
   copyCardPngToClipboard,
@@ -73,8 +79,15 @@ function formatBytes(bytes: number): string {
 }
 
 export function App() {
+  const checkoutMode = useMemo(() => getCheckoutMode(), []);
   const initialDevStudio = useMemo(() => isDevStudioOverrideEnabled(), []);
-  const [isStudio, setIsStudio] = useState(initialDevStudio);
+  const initialPreviewStudio = useMemo(
+    () => checkoutMode === 'demo' && loadStudioPreview(),
+    [checkoutMode]
+  );
+  const [isPreviewMode, setIsPreviewMode] = useState(initialPreviewStudio);
+  const [isStudio, setIsStudio] = useState(initialDevStudio || initialPreviewStudio);
+  const hasRealLicenseRef = useRef(initialDevStudio);
   const studioHydratedRef = useRef(initialDevStudio);
   const [unlockDialogOpen, setUnlockDialogOpen] = useState(false);
 
@@ -155,6 +168,9 @@ export function App() {
     void verifyLicenseKey(storedKey, LICENSE_PUBLIC_KEY_JWK).then((result) => {
       if (cancelled) return;
       if (result.valid) {
+        hasRealLicenseRef.current = true;
+        clearStudioPreview();
+        setIsPreviewMode(false);
         hydrateStudioFromStorage();
         setIsStudio(true);
       }
@@ -419,6 +435,9 @@ export function App() {
         };
       }
       saveStoredLicenseKey(normalized);
+      hasRealLicenseRef.current = true;
+      clearStudioPreview();
+      setIsPreviewMode(false);
       hydrateStudioFromStorage();
       setIsStudio(true);
       return { ok: true as const };
@@ -428,9 +447,29 @@ export function App() {
 
   const handleRemoveLicense = useCallback(() => {
     clearStoredLicenseKey();
+    clearStudioPreview();
+    hasRealLicenseRef.current = false;
     studioHydratedRef.current = false;
+    setIsPreviewMode(false);
     setIsStudio(false);
     setBrandKit({ ...DEFAULT_BRAND_KIT });
+  }, []);
+
+  const handleEnableStudioPreview = useCallback(() => {
+    if (checkoutMode !== 'demo') return;
+    saveStudioPreview(true);
+    setIsPreviewMode(true);
+    setIsStudio(true);
+  }, [checkoutMode]);
+
+  const handleExitStudioPreview = useCallback(() => {
+    clearStudioPreview();
+    setIsPreviewMode(false);
+    if (!hasRealLicenseRef.current) {
+      studioHydratedRef.current = false;
+      setIsStudio(false);
+      setBrandKit({ ...DEFAULT_BRAND_KIT });
+    }
   }, []);
 
   const handleToggleSetMode = useCallback(() => {
@@ -766,6 +805,7 @@ export function App() {
         isImporting={isImporting}
         isSampleLoaded={essay.sourceType === 'sample'}
         isStudio={isStudio}
+        isPreviewMode={isPreviewMode}
         importError={importError}
         onDismissImportError={() => setImportError(null)}
       />
@@ -1022,9 +1062,13 @@ export function App() {
       {unlockDialogOpen && (
         <UnlockDialog
           isStudio={isStudio}
+          isPreviewMode={isPreviewMode}
+          checkoutMode={checkoutMode}
           onClose={() => setUnlockDialogOpen(false)}
           onUnlock={handleUnlockLicense}
           onRemoveLicense={handleRemoveLicense}
+          onEnablePreview={handleEnableStudioPreview}
+          onExitPreview={handleExitStudioPreview}
         />
       )}
 

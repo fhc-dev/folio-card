@@ -18,6 +18,7 @@ interface TopBarProps {
   isImporting: boolean;
   isSampleLoaded: boolean;
   isStudio: boolean;
+  isPreviewMode?: boolean;
   importError?: string | null;
   onDismissImportError?: () => void;
 }
@@ -31,6 +32,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   isImporting,
   isSampleLoaded,
   isStudio,
+  isPreviewMode = false,
   importError,
   onDismissImportError,
 }) => {
@@ -82,11 +84,15 @@ export const TopBar: React.FC<TopBarProps> = ({
                 id="topbar-studio-label"
                 type="button"
                 onClick={onOpenUnlock}
-                title="View or remove Studio license"
+                title={
+                  isPreviewMode
+                    ? 'Studio Preview active — click to exit or enter a license key'
+                    : 'View or remove Studio license'
+                }
                 className="text-[10px] tracking-[0.06em] uppercase text-[#a34a32] hover:underline underline-offset-2 cursor-pointer"
                 style={{ fontFamily: "'JetBrains Mono', monospace" }}
               >
-                Studio
+                {isPreviewMode ? 'Preview' : 'Studio'}
               </button>
             ) : (
               <span
@@ -193,16 +199,20 @@ export const TopBar: React.FC<TopBarProps> = ({
               <span>Enter key</span>
             </button>
           ) : (
-            <button
-              id="topbar-studio-label-mobile"
-              type="button"
-              onClick={onOpenUnlock}
-              title="View or remove Studio license"
-              className="lg:hidden h-8 px-2 rounded-md border border-[#d8cbb6] bg-[#f4efe6] text-[10px] tracking-[0.06em] uppercase text-[#a34a32] inline-flex items-center justify-center cursor-pointer shrink-0 whitespace-nowrap"
-              style={{ fontFamily: "'JetBrains Mono', monospace" }}
-            >
-              Studio
-            </button>
+              <button
+                id="topbar-studio-label-mobile"
+                type="button"
+                onClick={onOpenUnlock}
+                title={
+                  isPreviewMode
+                    ? 'Studio Preview active — click to exit or enter a license key'
+                    : 'View or remove Studio license'
+                }
+                className="lg:hidden h-8 px-2 rounded-md border border-[#d8cbb6] bg-[#f4efe6] text-[10px] tracking-[0.06em] uppercase text-[#a34a32] inline-flex items-center justify-center cursor-pointer shrink-0 whitespace-nowrap"
+                style={{ fontFamily: "'JetBrains Mono', monospace" }}
+              >
+                {isPreviewMode ? 'Preview' : 'Studio'}
+              </button>
           )}
         </div>
       </form>
