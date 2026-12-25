@@ -1,12 +1,23 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pickDefaultBlock, scoreBlockForDefault } from '../lib/blockScoring';
 import {
+  checkRateLimit,
   classifyJunkBlock,
   extractBlocksFromHtml,
+  fetchWithTimeout,
+  getAllowedCorsOrigin,
+  handleImportRequest,
   INVALID_URL_MESSAGE,
   isBlockedHost,
+  MAX_IMAGE_BYTES,
+  MAX_REDIRECTS,
+  RATE_LIMIT_MAX,
+  RATE_LIMIT_WINDOW_MS,
+  readBodyWithLimit,
+  resetRateLimiter,
+  ResponseTooLargeError,
   stripHtml,
   validatePublicUrl,
 } from '../lib/importer';
@@ -839,5 +850,277 @@ describe('entitlements & offline Studio license verification', () => {
       );
     }
     expect(INVALID_URL_MESSAGE).toBe('Please enter a valid article URL (for example, https://...).');
+  });
+});
+
+describe('importer security hardening', () => {
+  beforeEach(() => {
+    resetRateLimiter();
+  });
+
+  afterEach(() => {
+    resetRateLimiter();
+    vi.restoreAllMocks();
+  });
+
+  it('allows legitimate fc*/fd* domains and blocks trailing-dot, internal, IPv6, and IPv4-mapped hosts', () => {
+    const allowed = ['fcbarcelona.com', 'fdic.gov', 'www.fdic.gov', 'fe80.example.com'];
+    for (const host of allowed) {
+      expect(isBlockedHost(host), `expected ${host} to be allowed`).toBe(false);
+      expect(validatePublicUrl(`https://${host}/article`).hostname).toBe(host);
+    }
+
+    const blocked = [
+      'localhost.',
+      'sub.localhost.',
+      'metadata.google.internal',
+      'metadata.google.internal.',
+      'service.internal',
+      '::',
+      '0:0:0:0:0:0:0:0',
+      '0:0:0:0:0:0:0:1',
+      '::ffff:127.0.0.1',
+      '::ffff:7f00:1',
+      '[::ffff:127.0.0.1]',
+      '0000:0000:0000:0000:0000:ffff:7f00:0001',
+      'fc00::1',
+      'fd12::1',
+      'fe80::1',
+    ];
+    for (const host of blocked) {
+      expect(isBlockedHost(host), `expected ${host} to be blocked`).toBe(true);
+    }
+  });
+
+  it('rejects embedded credentials and non-standard ports while allowing standard HTTP/HTTPS ports', () => {
+    expect(() => validatePublicUrl('http://user:pass@example.com')).toThrow(/credentials/i);
+    expect(() => validatePublicUrl('https://token@example.com/post')).toThrow(/credentials/i);
+    expect(() => validatePublicUrl('http://example.com:6379')).toThrow(/ports/i);
+    expect(() => validatePublicUrl('https://example.com:8080/api')).toThrow(/ports/i);
+    expect(() => validatePublicUrl('http://example.com:3000')).toThrow(/ports/i);
+
+    expect(validatePublicUrl('http://example.com:80/post').hostname).toBe('example.com');
+    expect(validatePublicUrl('https://example.com:443/post').hostname).toBe('example.com');
+    expect(validatePublicUrl('https://example.com/post').hostname).toBe('example.com');
+  });
+
+  it('blocks SSRF redirects and enforces maximum redirect hops', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(null, {
+        status: 302,
+        headers: { Location: 'http://169.254.169.254/latest/meta-data/' },
+      })
+    );
+
+    await expect(fetchWithTimeout('https://example.com/start')).rejects.toThrow(/private/i);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy.mock.calls[0]?.[1]?.redirect).toBe('manual');
+
+    // Relative redirect on a valid public host succeeds
+    fetchSpy.mockReset();
+    fetchSpy
+      .mockResolvedValueOnce(
+        new Response(null, { status: 301, headers: { Location: '/final-post' } })
+      )
+      .mockResolvedValueOnce(new Response('ok', { status: 200 }));
+    const okRes = await fetchWithTimeout('https://example.com/old-post');
+    expect(okRes.status).toBe(200);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(fetchSpy.mock.calls[1]?.[0]).toBe('https://example.com/final-post');
+
+    // Exceeding MAX_REDIRECTS fails cleanly
+    fetchSpy.mockReset();
+    fetchSpy.mockImplementation(
+      async () =>
+        new Response(null, {
+          status: 302,
+          headers: { Location: 'https://example.com/loop' },
+        })
+    );
+    await expect(fetchWithTimeout('https://example.com/loop')).rejects.toThrow(
+      new RegExp(`Too many redirects \\(max ${MAX_REDIRECTS}\\)`)
+    );
+    expect(fetchSpy).toHaveBeenCalledTimes(MAX_REDIRECTS + 1);
+  });
+
+  it('rejects SVG and non-raster image proxy responses with 415 and adds nosniff/sandbox headers on PNG', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    for (const mime of ['image/svg+xml', 'image/svg+xml; charset=utf-8', 'text/html']) {
+      fetchSpy.mockResolvedValueOnce(
+        new Response('<svg onload="alert(1)"></svg>', {
+          status: 200,
+          headers: { 'Content-Type': mime },
+        })
+      );
+      const res = await handleImportRequest(
+        new Request('https://folio-card.pages.dev/api/import?image=https://cdn.example.com/a.svg')
+      );
+      expect(res.status, `expected 415 for ${mime}`).toBe(415);
+    }
+
+    const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+    fetchSpy.mockResolvedValueOnce(
+      new Response(pngBytes, {
+        status: 200,
+        headers: { 'Content-Type': 'image/png; charset=binary' },
+      })
+    );
+    const pngRes = await handleImportRequest(
+      new Request('https://folio-card.pages.dev/api/import?image=https://cdn.example.com/cover.png')
+    );
+    expect(pngRes.status).toBe(200);
+    expect(pngRes.headers.get('content-type')).toBe('image/png');
+    expect(pngRes.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(pngRes.headers.get('content-security-policy')).toBe('sandbox');
+    expect(new Uint8Array(await pngRes.arrayBuffer())).toEqual(pngBytes);
+  });
+
+  it('enforces streaming byte limits without buffering past the cap and returns 413 for oversized images', async () => {
+    // 1. Oversized Content-Length rejects before reading stream
+    let pullCount = 0;
+    const cancelSpy = vi.fn();
+    const declaredStream = new ReadableStream<Uint8Array>({
+      pull() {
+        pullCount += 1;
+      },
+      cancel: cancelSpy,
+    });
+    await expect(
+      readBodyWithLimit(
+        new Response(declaredStream, { headers: { 'Content-Length': '500' } }),
+        100
+      )
+    ).rejects.toBeInstanceOf(ResponseTooLargeError);
+    expect(pullCount).toBe(0);
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
+
+    // 2. Chunk-by-chunk stream cancels immediately when crossing maxBytes
+    const chunks = [new Uint8Array(40), new Uint8Array(40), new Uint8Array(40), new Uint8Array(40)];
+    let index = 0;
+    const streamCancel = vi.fn();
+    const chunkedStream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (index < chunks.length) {
+          controller.enqueue(chunks[index]);
+          index += 1;
+        } else {
+          controller.close();
+        }
+      },
+      cancel: streamCancel,
+    });
+    await expect(readBodyWithLimit(new Response(chunkedStream), 100)).rejects.toBeInstanceOf(
+      ResponseTooLargeError
+    );
+    expect(index).toBeLessThan(chunks.length);
+    expect(streamCancel).toHaveBeenCalledTimes(1);
+
+    // 3. Oversized image proxy response returns HTTP 413
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(new Uint8Array(1), {
+        status: 200,
+        headers: {
+          'Content-Type': 'image/jpeg',
+          'Content-Length': String(MAX_IMAGE_BYTES + 1),
+        },
+      })
+    );
+    const tooLargeRes = await handleImportRequest(
+      new Request('https://folio-card.pages.dev/api/import?image=https://cdn.example.com/huge.jpg')
+    );
+    expect(tooLargeRes.status).toBe(413);
+  });
+
+  it('restricts HTTP methods, scopes CORS origins with Vary: Origin, and enforces per-IP rate limits', async () => {
+    // Disallowed method returns 405 with Allow header
+    const postRes = await handleImportRequest(
+      new Request('https://folio-card.pages.dev/api/import?url=https://example.com', {
+        method: 'POST',
+      })
+    );
+    expect(postRes.status).toBe(405);
+    expect(postRes.headers.get('allow')).toBe('GET, OPTIONS');
+
+    // Allowed origins are echoed with Vary: Origin
+    const allowedOrigins = [
+      'https://folio-card.pages.dev',
+      'https://abc123.folio-card.pages.dev',
+      'http://localhost:5173',
+      'http://127.0.0.1:4173',
+    ];
+    for (const origin of allowedOrigins) {
+      const optRes = await handleImportRequest(
+        new Request('https://folio-card.pages.dev/api/import', {
+          method: 'OPTIONS',
+          headers: { Origin: origin },
+        })
+      );
+      expect(optRes.status).toBe(204);
+      expect(optRes.headers.get('access-control-allow-origin')).toBe(origin);
+      expect(optRes.headers.get('vary')).toBe('Origin');
+    }
+
+    // Disallowed origins and missing Origin never get Access-Control-Allow-Origin
+    const disallowedOrigins = [
+      'https://evil.example',
+      'https://evil-folio-card.pages.dev',
+      'https://folio-card.pages.dev.evil.com',
+      'http://localhost.evil.com:5173',
+      'null',
+    ];
+    for (const origin of disallowedOrigins) {
+      const req = new Request('https://folio-card.pages.dev/api/import', {
+        method: 'OPTIONS',
+        headers: { Origin: origin },
+      });
+      expect(getAllowedCorsOrigin(req), `expected ${origin} disallowed`).toBeNull();
+      const res = await handleImportRequest(req);
+      expect(res.headers.get('access-control-allow-origin')).toBeNull();
+      expect(res.headers.get('vary')).toBe('Origin');
+    }
+
+    const noOriginRes = await handleImportRequest(
+      new Request('https://folio-card.pages.dev/api/import')
+    );
+    expect(noOriginRes.headers.get('access-control-allow-origin')).toBeNull();
+    expect(noOriginRes.headers.get('vary')).toBe('Origin');
+
+    // Rate limiting: 30 allowed per window per IP, 31st returns 429 with Retry-After
+    for (let i = 0; i < RATE_LIMIT_MAX; i += 1) {
+      const res = await handleImportRequest(
+        new Request('https://folio-card.pages.dev/api/import', {
+          headers: { 'CF-Connecting-IP': '203.0.113.10' },
+        })
+      );
+      expect(res.status).toBe(400); // missing ?url=, still counted
+    }
+    const limitedRes = await handleImportRequest(
+      new Request('https://folio-card.pages.dev/api/import', {
+        headers: { 'CF-Connecting-IP': '203.0.113.10' },
+      })
+    );
+    expect(limitedRes.status).toBe(429);
+    expect(Number(limitedRes.headers.get('retry-after'))).toBeGreaterThanOrEqual(1);
+    const limitedBody = (await limitedRes.json()) as { error?: string };
+    expect(limitedBody.error).toMatch(/too many requests/i);
+
+    // Different IP via X-Forwarded-For is unaffected
+    const otherIpRes = await handleImportRequest(
+      new Request('https://folio-card.pages.dev/api/import', {
+        headers: { 'X-Forwarded-For': '198.51.100.7, 10.0.0.1' },
+      })
+    );
+    expect(otherIpRes.status).toBe(400);
+
+    // Sliding window frees slots once the window expires
+    resetRateLimiter();
+    const baseTime = 1_000_000;
+    for (let i = 0; i < RATE_LIMIT_MAX; i += 1) {
+      expect(checkRateLimit('192.0.2.5', baseTime + i).allowed).toBe(true);
+    }
+    const blocked = checkRateLimit('192.0.2.5', baseTime + RATE_LIMIT_MAX);
+    expect(blocked.allowed).toBe(false);
+    expect(checkRateLimit('192.0.2.5', baseTime + RATE_LIMIT_WINDOW_MS + 1).allowed).toBe(true);
   });
 });
