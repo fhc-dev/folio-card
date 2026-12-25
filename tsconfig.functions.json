@@ -13,5 +13,5 @@
     "noUnusedParameters": true,
     "types": ["@cloudflare/workers-types"]
   },
-  "include": ["functions", "src/lib/importer.ts", "src/types/folio.ts"]
+  "include": ["functions", "src/lib/importer.ts", "src/lib/paddleWebhook.ts", "src/types/folio.ts"]
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Archive, Check, ChevronLeft, ChevronRight, Copy, Download, Highlighter, Loader2 } from 'lucide-react';
+import { Archive, Check, ChevronLeft, ChevronRight, Copy, Download, Highlighter, Loader2, Lock } from 'lucide-react';
 import presetsData from './data/presets.json';
 import { SAMPLE_ESSAY, SAMPLE_INITIAL_HIGHLIGHTS } from './data/sampleEssay';
 import { BlockPicker } from './components/BlockPicker';
@@ -7,6 +7,7 @@ import { CardCanvas } from './components/CardCanvas';
 import { PasteModal } from './components/PasteModal';
 import { PresetInspector } from './components/PresetInspector';
 import { TopBar } from './components/TopBar';
+import { UnlockDialog } from './components/UnlockDialog';
 import {
   ALL_EXPORT_RATIOS,
   CARD_SET_MAX,
@@ -18,12 +19,29 @@ import {
 } from './lib/batchExport';
 import { pickDefaultBlock } from './lib/blockScoring';
 import {
+  clearStudioPreview,
+  getCheckoutMode,
+  loadStudioPreview,
+  saveStudioPreview,
+} from './lib/checkoutMode';
+import { canExportPreset } from './lib/entitlements';
+import {
   copyCardPngToClipboard,
   exportCardAsPng,
   renderCardPngBlob,
   supportsClipboardImageCopy,
 } from './lib/exportPng';
 import {
+  LICENSE_PUBLIC_KEY_JWK,
+  clearStoredLicenseKey,
+  isDevStudioOverrideEnabled,
+  loadStoredLicenseKey,
+  normalizeLicenseKey,
+  saveStoredLicenseKey,
+  verifyLicenseKey,
+} from './lib/license';
+import {
+  DEFAULT_BRAND_KIT,
   applyBrandKit,
   loadBrandKit,
   loadPreferences,
@@ -61,7 +79,22 @@ function formatBytes(bytes: number): string {
 }
 
 export function App() {
-  const initialPrefs = useMemo(() => loadPreferences(), []);
+  const checkoutMode = useMemo(() => getCheckoutMode(), []);
+  const initialDevStudio = useMemo(() => isDevStudioOverrideEnabled(), []);
+  const initialPreviewStudio = useMemo(
+    () => checkoutMode === 'demo' && loadStudioPreview(),
+    [checkoutMode]
+  );
+  const [isPreviewMode, setIsPreviewMode] = useState(initialPreviewStudio);
+  const [isStudio, setIsStudio] = useState(initialDevStudio || initialPreviewStudio);
+  const hasRealLicenseRef = useRef(initialDevStudio);
+  const studioHydratedRef = useRef(initialDevStudio);
+  const [unlockDialogOpen, setUnlockDialogOpen] = useState(false);
+
+  const initialPrefs = useMemo(
+    () => (initialDevStudio ? loadPreferences() : {}),
+    [initialDevStudio]
+  );
   const [essay, setEssay] = useState<ImportedEssay>(SAMPLE_ESSAY);
   const [selectedBlockIds, setSelectedBlockIds] = useState<string[]>([SAMPLE_ESSAY.blocks[0].id]);
   const [setBlockIds, setSetBlockIds] = useState<string[]>([]);
@@ -84,7 +117,9 @@ export function App() {
   const [showAuthor, setShowAuthor] = useState(initialPrefs.showAuthor ?? true);
   const [showDate, setShowDate] = useState(initialPrefs.showDate ?? true);
   const [useSourceAccent, setUseSourceAccent] = useState(initialPrefs.useSourceAccent ?? false);
-  const [brandKit, setBrandKit] = useState<BrandKit>(() => loadBrandKit());
+  const [brandKit, setBrandKit] = useState<BrandKit>(() =>
+    initialDevStudio ? loadBrandKit() : { ...DEFAULT_BRAND_KIT }
+  );
 
   const [topMode, setTopMode] = useState<'import' | 'paste'>('import');
   const [isImporting, setIsImporting] = useState(false);
@@ -107,15 +142,51 @@ export function App() {
   const exportRef = useRef<HTMLDivElement | null>(null);
   const [stageSize, setStageSize] = useState({ width: 760, height: 640 });
 
+  const hydrateStudioFromStorage = useCallback(() => {
+    const savedBrand = loadBrandKit();
+    const savedPrefs = loadPreferences();
+    setBrandKit(savedBrand);
+    if (savedPrefs.presetId) setPreferredPresetId(savedPrefs.presetId);
+    if (savedPrefs.ratio) setRatio(savedPrefs.ratio);
+    if (savedPrefs.showTitle !== undefined) setShowTitle(savedPrefs.showTitle);
+    if (savedPrefs.showAuthor !== undefined) setShowAuthor(savedPrefs.showAuthor);
+    if (savedPrefs.showDate !== undefined) setShowDate(savedPrefs.showDate);
+    if (savedPrefs.useSourceAccent !== undefined) setUseSourceAccent(savedPrefs.useSourceAccent);
+    if (savedPrefs.activeHighlightColor) setActiveHighlightColor(savedPrefs.activeHighlightColor);
+    studioHydratedRef.current = true;
+  }, []);
+
   useEffect(() => {
     setCanCopyImage(supportsClipboardImageCopy());
   }, []);
 
   useEffect(() => {
-    saveBrandKit(brandKit);
-  }, [brandKit]);
+    if (initialDevStudio) return;
+    let cancelled = false;
+    const storedKey = loadStoredLicenseKey();
+    if (!storedKey) return;
+    void verifyLicenseKey(storedKey, LICENSE_PUBLIC_KEY_JWK).then((result) => {
+      if (cancelled) return;
+      if (result.valid) {
+        hasRealLicenseRef.current = true;
+        clearStudioPreview();
+        setIsPreviewMode(false);
+        hydrateStudioFromStorage();
+        setIsStudio(true);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrateStudioFromStorage, initialDevStudio]);
 
   useEffect(() => {
+    if (!isStudio || !studioHydratedRef.current) return;
+    saveBrandKit(brandKit);
+  }, [brandKit, isStudio]);
+
+  useEffect(() => {
+    if (!isStudio || !studioHydratedRef.current) return;
     // While card-set mode is open, preset and highlight changes are temporary.
     // Keep persisting the values captured before set mode so reloading mid-set-mode
     // never overwrites the writer's earlier choice.
@@ -137,6 +208,7 @@ export function App() {
   }, [
     activeHighlightColor,
     isSetMode,
+    isStudio,
     preferredPresetId,
     ratio,
     showAuthor,
@@ -219,11 +291,13 @@ export function App() {
   // Photo preset ignores brand accent completely so cover/default palette stays untouched.
   const applyBrandAccent = activePresetId !== 'photo-palette';
   const brandEssay = useMemo(
-    () => applyBrandKit(essay, brandKit, { applyAccent: applyBrandAccent }),
-    [applyBrandAccent, brandKit, essay]
+    () => (isStudio ? applyBrandKit(essay, brandKit, { applyAccent: applyBrandAccent }) : essay),
+    [applyBrandAccent, brandKit, essay, isStudio]
   );
-  const validBrandAccent = brandKit.enabled ? normalizeHexColor(brandKit.accentColor) : null;
+  const validBrandAccent =
+    isStudio && brandKit.enabled ? normalizeHexColor(brandKit.accentColor) : null;
   const effectiveUseSourceAccent = Boolean(validBrandAccent && applyBrandAccent) || useSourceAccent;
+  const presetLocked = !canExportPreset(activePresetId, isStudio);
 
   const previewScale = useMemo(() => {
     const spec = RATIO_SPECS[ratio];
@@ -334,8 +408,68 @@ export function App() {
     });
   }, [selectedBlocks]);
 
-  const handleUpdateBrandKit = useCallback((patch: Partial<BrandKit>) => {
-    setBrandKit((prev) => ({ ...prev, ...patch }));
+  const handleUpdateBrandKit = useCallback(
+    (patch: Partial<BrandKit>) => {
+      if (!isStudio) return;
+      setBrandKit((prev) => ({ ...prev, ...patch }));
+    },
+    [isStudio]
+  );
+
+  const handleOpenUnlock = useCallback(() => {
+    setUnlockDialogOpen(true);
+  }, []);
+
+  const handleUnlockLicense = useCallback(
+    async (rawKey: string) => {
+      if (!rawKey.trim()) {
+        return { ok: false as const, message: 'Paste your license key first.' };
+      }
+      const normalized = normalizeLicenseKey(rawKey);
+      const result = await verifyLicenseKey(normalized, LICENSE_PUBLIC_KEY_JWK);
+      if (!result.valid) {
+        return {
+          ok: false as const,
+          message:
+            result.reason === 'unavailable' ? 'Licenses open soon.' : "That key isn't valid.",
+        };
+      }
+      saveStoredLicenseKey(normalized);
+      hasRealLicenseRef.current = true;
+      clearStudioPreview();
+      setIsPreviewMode(false);
+      hydrateStudioFromStorage();
+      setIsStudio(true);
+      return { ok: true as const };
+    },
+    [hydrateStudioFromStorage]
+  );
+
+  const handleRemoveLicense = useCallback(() => {
+    clearStoredLicenseKey();
+    clearStudioPreview();
+    hasRealLicenseRef.current = false;
+    studioHydratedRef.current = false;
+    setIsPreviewMode(false);
+    setIsStudio(false);
+    setBrandKit({ ...DEFAULT_BRAND_KIT });
+  }, []);
+
+  const handleEnableStudioPreview = useCallback(() => {
+    if (checkoutMode !== 'demo') return;
+    saveStudioPreview(true);
+    setIsPreviewMode(true);
+    setIsStudio(true);
+  }, [checkoutMode]);
+
+  const handleExitStudioPreview = useCallback(() => {
+    clearStudioPreview();
+    setIsPreviewMode(false);
+    if (!hasRealLicenseRef.current) {
+      studioHydratedRef.current = false;
+      setIsStudio(false);
+      setBrandKit({ ...DEFAULT_BRAND_KIT });
+    }
   }, []);
 
   const handleToggleSetMode = useCallback(() => {
@@ -419,14 +553,30 @@ export function App() {
       }
       setTopMode('import');
     } catch (err) {
-      setImportError(
+      const rawMessage =
         err instanceof Error
           ? err.message
-          : 'Import failed. Try pasting the passage directly with Paste Text.'
-      );
+          : 'Import failed. Try pasting the passage directly with Paste Text.';
+      const friendlyMessage = /^invalid url/i.test(rawMessage.trim())
+        ? 'Please enter a valid article URL (for example, https://...).'
+        : rawMessage;
+      setImportError(friendlyMessage);
     } finally {
       setIsImporting(false);
     }
+  }, []);
+
+  const initialUnlockHandledRef = useRef(false);
+  useEffect(() => {
+    if (initialUnlockHandledRef.current) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('unlock') !== '1') return;
+    initialUnlockHandledRef.current = true;
+    setUnlockDialogOpen(true);
+    params.delete('unlock');
+    const remaining = params.toString();
+    const cleanUrl = `${window.location.pathname}${remaining ? `?${remaining}` : ''}${window.location.hash}`;
+    window.history.replaceState({}, '', cleanUrl);
   }, []);
 
   const initialUrlHandledRef = useRef(false);
@@ -490,6 +640,10 @@ export function App() {
 
   const handleExportPng = useCallback(async () => {
     if (anyExportBusy) return;
+    if (!canExportPreset(activePresetId, isStudio)) {
+      setUnlockDialogOpen(true);
+      return;
+    }
     setIsExporting(true);
     setExportSuccess(false);
     setExportError(null);
@@ -511,10 +665,14 @@ export function App() {
     } finally {
       setIsExporting(false);
     }
-  }, [activePresetId, anyExportBusy, brandEssay.title, ratio]);
+  }, [activePresetId, anyExportBusy, brandEssay.title, isStudio, ratio]);
 
   const handleCopyImage = useCallback(async () => {
     if (anyExportBusy || !canCopyImage) return;
+    if (!canExportPreset(activePresetId, isStudio)) {
+      setUnlockDialogOpen(true);
+      return;
+    }
     setIsCopying(true);
     setCopySuccess(false);
     setExportError(null);
@@ -535,10 +693,14 @@ export function App() {
     } finally {
       setIsCopying(false);
     }
-  }, [activePresetId, anyExportBusy, canCopyImage, ratio]);
+  }, [activePresetId, anyExportBusy, canCopyImage, isStudio, ratio]);
 
   const handleExportAllSizes = useCallback(async () => {
     if (anyExportBusy) return;
+    if (!isStudio) {
+      setUnlockDialogOpen(true);
+      return;
+    }
     setExportError(null);
     setExportSuccess(false);
     setBatchExportKind('all-sizes');
@@ -577,10 +739,14 @@ export function App() {
       setBatchProgressLabel(null);
       setBatchExportKind(null);
     }
-  }, [activeBlock, activePreset, anyExportBusy, brandEssay.title, renderBatchJob, selectedBlocks]);
+  }, [activeBlock, activePreset, anyExportBusy, brandEssay.title, isStudio, renderBatchJob, selectedBlocks]);
 
   const handleExportCardSet = useCallback(async () => {
     if (anyExportBusy || orderedSetBlocks.length === 0) return;
+    if (!isStudio) {
+      setUnlockDialogOpen(true);
+      return;
+    }
     setExportError(null);
     setExportSuccess(false);
     setBatchExportKind('card-set');
@@ -624,7 +790,7 @@ export function App() {
       setBatchProgressLabel(null);
       setBatchExportKind(null);
     }
-  }, [activePreset, anyExportBusy, brandEssay.title, orderedSetBlocks, ratio, renderBatchJob]);
+  }, [activePreset, anyExportBusy, brandEssay.title, isStudio, orderedSetBlocks, ratio, renderBatchJob]);
 
   const spec = RATIO_SPECS[ratio];
 
@@ -635,8 +801,13 @@ export function App() {
         onModeChange={setTopMode}
         onImportUrl={handleImportUrl}
         onTrySample={handleTrySample}
+        onOpenUnlock={handleOpenUnlock}
         isImporting={isImporting}
         isSampleLoaded={essay.sourceType === 'sample'}
+        isStudio={isStudio}
+        isPreviewMode={isPreviewMode}
+        importError={importError}
+        onDismissImportError={() => setImportError(null)}
       />
 
       {exportError && (
@@ -673,6 +844,7 @@ export function App() {
           isBatchExporting={anyExportBusy}
           batchProgressLabel={batchProgressLabel}
           batchExportKind={batchExportKind}
+          isStudio={isStudio}
           importError={importError}
         />
 
@@ -791,6 +963,8 @@ export function App() {
           pasteHandle={essay.authorHandle ?? ''}
           pastePublication={essay.publication ?? ''}
           onUpdatePasteMeta={handleUpdatePasteMeta}
+          isStudio={isStudio}
+          onOpenUnlock={handleOpenUnlock}
           lastExportLabel={lastExportLabel}
         />
       </main>
@@ -800,11 +974,16 @@ export function App() {
         {canCopyImage && (
           <button
             type="button"
-            onClick={handleCopyImage}
+            onClick={presetLocked ? handleOpenUnlock : handleCopyImage}
             disabled={anyExportBusy}
             className="h-10 px-2.5 rounded-md bg-white border border-[#cfc7b9] text-[#1b1a18] text-[12px] font-medium inline-flex items-center justify-center gap-1 disabled:opacity-50 shrink-0"
           >
-            {isCopying ? (
+            {presetLocked ? (
+              <>
+                <Lock className="w-3.5 h-3.5" />
+                <span>Unlock</span>
+              </>
+            ) : isCopying ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
             ) : copySuccess ? (
               <>
@@ -821,7 +1000,7 @@ export function App() {
         )}
         <button
           type="button"
-          onClick={handleExportAllSizes}
+          onClick={isStudio ? handleExportAllSizes : handleOpenUnlock}
           disabled={anyExportBusy}
           aria-label="Export all 3 sizes as ZIP"
           className="h-10 px-2.5 rounded-md bg-white border border-[#cfc7b9] text-[#1b1a18] text-[12px] font-medium inline-flex items-center justify-center gap-1 disabled:opacity-50 shrink-0"
@@ -830,18 +1009,27 @@ export function App() {
             <Loader2 className="w-3.5 h-3.5 animate-spin" />
           ) : (
             <>
-              <Archive className="w-3.5 h-3.5 text-[#a34a32]" />
+              {isStudio ? (
+                <Archive className="w-3.5 h-3.5 text-[#a34a32]" />
+              ) : (
+                <Lock className="w-3.5 h-3.5 text-[#a34a32]" />
+              )}
               <span>3 sizes</span>
             </>
           )}
         </button>
         <button
           type="button"
-          onClick={handleExportPng}
+          onClick={presetLocked ? handleOpenUnlock : handleExportPng}
           disabled={anyExportBusy}
           className="flex-1 h-10 rounded-md bg-[#1b1a18] text-[#f8f6f2] text-[13px] font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-60 min-w-0"
         >
-          {isExporting ? (
+          {presetLocked ? (
+            <>
+              <Lock className="w-4 h-4 shrink-0" />
+              <span className="truncate">Unlock to export</span>
+            </>
+          ) : isExporting ? (
             <>
               <Loader2 className="w-4 h-4 animate-spin shrink-0" />
               <span className="truncate">Rendering…</span>
@@ -868,6 +1056,20 @@ export function App() {
       {/* Paste Writing modal */}
       {topMode === 'paste' && (
         <PasteModal onClose={() => setTopMode('import')} onParsed={handleParsedPaste} />
+      )}
+
+      {/* Studio License Unlock dialog */}
+      {unlockDialogOpen && (
+        <UnlockDialog
+          isStudio={isStudio}
+          isPreviewMode={isPreviewMode}
+          checkoutMode={checkoutMode}
+          onClose={() => setUnlockDialogOpen(false)}
+          onUnlock={handleUnlockLicense}
+          onRemoveLicense={handleRemoveLicense}
+          onEnablePreview={handleEnableStudioPreview}
+          onExitPreview={handleExitStudioPreview}
+        />
       )}
 
       {/* Offscreen unscaled canonical canvas mounted solely during 2x PNG rasterization */}

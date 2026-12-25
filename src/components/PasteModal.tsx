@@ -49,7 +49,7 @@ export const PasteModal: React.FC<PasteModalProps> = ({ onClose, onParsed }) => 
             <h2
               id="paste-modal-title"
               className="text-[20px] leading-none text-[#1b1a18]"
-              style={{ fontFamily: "'Gambarino', Georgia, serif" }}
+              style={{ fontFamily: "'Newsreader', Georgia, serif" }}
             >
               Paste Writing
             </h2>

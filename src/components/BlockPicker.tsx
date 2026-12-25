@@ -10,6 +10,7 @@ import {
   Layers,
   ListOrdered,
   Loader2,
+  Lock,
   Plus,
   Quote,
 } from 'lucide-react';
@@ -32,6 +33,7 @@ interface BlockPickerProps {
   isBatchExporting: boolean;
   batchProgressLabel?: string | null;
   batchExportKind?: 'all-sizes' | 'card-set' | null;
+  isStudio: boolean;
   importError?: string | null;
 }
 
@@ -53,6 +55,7 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
   isBatchExporting,
   batchProgressLabel,
   batchExportKind,
+  isStudio,
   importError,
 }) => {
   const [filter, setFilter] = useState<FilterTab>('all');
@@ -192,9 +195,9 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
           inSet && isSetMode
             ? skippedByCap
               ? 'bg-[#f4f0e8] border-[#d8cbb6] opacity-70'
-              : 'bg-[#ffffff] border-[#a34a32]/45 shadow-[0_1px_3px_rgba(27,26,24,0.08)]'
+              : 'bg-[#f4efe6] border-[#a34a32]/45 shadow-[0_1px_3px_rgba(27,26,24,0.08)]'
             : isSelected
-              ? 'bg-[#ffffff] border-[#1b1a18]/30 shadow-[0_1px_3px_rgba(27,26,24,0.08)]'
+              ? 'bg-[#f4efe6] border-[#1b1a18]/30 shadow-[0_1px_3px_rgba(27,26,24,0.08)]'
               : isJunkCard
                 ? 'bg-transparent border-transparent opacity-75 hover:opacity-100 hover:bg-[#f0ece4]'
                 : 'bg-transparent border-transparent hover:bg-[#f0ece4]'
@@ -267,7 +270,7 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
               }`}
               style={
                 block.type === 'quote'
-                  ? { fontFamily: "'Boska', Georgia, serif", fontSize: '14px' }
+                  ? { fontFamily: "'Newsreader', Georgia, serif", fontSize: '14px' }
                   : undefined
               }
             >
@@ -294,7 +297,7 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
                 ? 'bg-[#a34a32] border-[#a34a32] text-white'
                 : inSet && skippedByCap
                   ? 'bg-[#d8cbb6] border-[#c2b299] text-[#4f483d]'
-                  : 'bg-white border-[#d2c9b8] text-[#8a8377] hover:border-[#a34a32] hover:text-[#a34a32]'
+                  : 'bg-[#f8f6f2] border-[#d2c9b8] text-[#8a8377] hover:border-[#a34a32] hover:text-[#a34a32]'
             }`}
             style={{ fontFamily: "'JetBrains Mono', monospace" }}
           >
@@ -319,7 +322,7 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
                 : state.joined
                   ? 'bg-[#1b1a18] border-[#1b1a18] text-white opacity-90 cursor-default'
                   : state.canToggle
-                    ? 'bg-white border-[#d2c9b8] text-[#4a453d] hover:border-[#a34a32] hover:text-[#a34a32] cursor-pointer'
+                    ? 'bg-[#f8f6f2] border-[#d2c9b8] text-[#4a453d] hover:border-[#a34a32] hover:text-[#a34a32] cursor-pointer'
                     : 'bg-transparent border-transparent text-[#b8b0a3] opacity-40 cursor-not-allowed'
             }`}
           >
@@ -359,7 +362,7 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
         {essay.title ? (
           <h2
             className="mt-1.5 text-[18px] leading-[1.2] text-[#1b1a18] line-clamp-2"
-            style={{ fontFamily: "'Gambarino', Georgia, serif" }}
+            style={{ fontFamily: "'Newsreader', Georgia, serif" }}
           >
             {essay.title}
           </h2>
@@ -451,7 +454,11 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
                   </>
                 ) : (
                   <>
-                    <Layers className="w-3.5 h-3.5" />
+                    {isStudio ? (
+                      <Layers className="w-3.5 h-3.5" />
+                    ) : (
+                      <Lock className="w-3.5 h-3.5" />
+                    )}
                     <span>Export set ({exportableCount}) (.zip)</span>
                   </>
                 )}

@@ -1,13 +1,26 @@
 import React, { useState } from 'react';
-import { ArrowRight, BookOpen, ClipboardPaste, Link2, Loader2 } from 'lucide-react';
+import {
+  ArrowRight,
+  BookOpen,
+  ClipboardPaste,
+  KeyRound,
+  Link2,
+  Loader2,
+  X,
+} from 'lucide-react';
 
 interface TopBarProps {
   activeMode: 'import' | 'paste';
   onModeChange: (mode: 'import' | 'paste') => void;
   onImportUrl: (url: string) => void;
   onTrySample: () => void;
+  onOpenUnlock: () => void;
   isImporting: boolean;
   isSampleLoaded: boolean;
+  isStudio: boolean;
+  isPreviewMode?: boolean;
+  importError?: string | null;
+  onDismissImportError?: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -15,8 +28,13 @@ export const TopBar: React.FC<TopBarProps> = ({
   onModeChange,
   onImportUrl,
   onTrySample,
+  onOpenUnlock,
   isImporting,
   isSampleLoaded,
+  isStudio,
+  isPreviewMode = false,
+  importError,
+  onDismissImportError,
 }) => {
   const [urlValue, setUrlValue] = useState('');
 
@@ -57,16 +75,33 @@ export const TopBar: React.FC<TopBarProps> = ({
           <div className="flex items-baseline gap-2">
             <h1
               className="text-[19px] leading-none text-[#1b1a18] tracking-[-0.02em]"
-              style={{ fontFamily: "'Gambarino', Georgia, serif" }}
+              style={{ fontFamily: "'Newsreader', Georgia, serif" }}
             >
               Folio Card
             </h1>
-            <span
-              className="text-[10px] tracking-[0.06em] uppercase text-[#8a8377]"
-              style={{ fontFamily: "'JetBrains Mono', monospace" }}
-            >
-              v0.1
-            </span>
+            {isStudio ? (
+              <button
+                id="topbar-studio-label"
+                type="button"
+                onClick={onOpenUnlock}
+                title={
+                  isPreviewMode
+                    ? 'Studio Preview active — click to exit or enter a license key'
+                    : 'View or remove Studio license'
+                }
+                className="text-[10px] tracking-[0.06em] uppercase text-[#a34a32] hover:underline underline-offset-2 cursor-pointer"
+                style={{ fontFamily: "'JetBrains Mono', monospace" }}
+              >
+                {isPreviewMode ? 'Preview' : 'Studio'}
+              </button>
+            ) : (
+              <span
+                className="text-[10px] tracking-[0.06em] uppercase text-[#8a8377]"
+                style={{ fontFamily: "'JetBrains Mono', monospace" }}
+              >
+                v0.1
+              </span>
+            )}
           </div>
         </div>
 
@@ -102,13 +137,13 @@ export const TopBar: React.FC<TopBarProps> = ({
           </button>
         </div>
 
-        {/* Row 2 on mobile: Import / Sample / Paste neatly fit within 390px */}
-        <div className="w-full lg:w-auto lg:ml-auto grid grid-cols-3 lg:flex items-center gap-1.5 shrink-0">
+        {/* Row 2 on mobile: Import / Sample / Paste / Enter key (or Studio) neatly fit within 390px */}
+        <div className="w-full lg:w-auto lg:ml-auto flex items-center gap-1.5 shrink-0 min-w-0">
           <button
             id="url-import-submit"
             type="submit"
             disabled={isImporting || !urlValue.trim()}
-            className="lg:hidden h-8 px-2.5 rounded-md bg-[#1b1a18] text-[#f8f6f2] text-[12px] font-medium inline-flex items-center justify-center gap-1 hover:bg-[#33302b] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer min-w-0"
+            className="lg:hidden flex-1 h-8 px-2 rounded-md bg-[#1b1a18] text-[#f8f6f2] text-[11.5px] sm:text-[12px] font-medium inline-flex items-center justify-center gap-1 hover:bg-[#33302b] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer min-w-0"
           >
             {isImporting ? (
               <>
@@ -127,7 +162,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             id="try-sample-essay-btn"
             type="button"
             onClick={onTrySample}
-            className={`h-8 px-2.5 rounded-md text-[12px] font-medium inline-flex items-center justify-center gap-1.5 border transition-colors cursor-pointer min-w-0 ${
+            className={`flex-1 lg:flex-none h-8 px-2 lg:px-2.5 rounded-md text-[11.5px] sm:text-[12px] font-medium inline-flex items-center justify-center gap-1 lg:gap-1.5 border transition-colors cursor-pointer min-w-0 ${
               isSampleLoaded && activeMode === 'import'
                 ? 'bg-[#ebe5da] border-[#cfc7b9] text-[#1b1a18]'
                 : 'bg-transparent border-[#dad3c7] text-[#3d3933] hover:bg-[#efebe3]'
@@ -142,7 +177,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             id="paste-text-tab-btn"
             type="button"
             onClick={() => onModeChange(activeMode === 'paste' ? 'import' : 'paste')}
-            className={`h-8 px-2.5 rounded-md text-[12px] font-medium inline-flex items-center justify-center gap-1.5 border transition-colors cursor-pointer min-w-0 ${
+            className={`flex-1 lg:flex-none h-8 px-2 lg:px-2.5 rounded-md text-[11.5px] sm:text-[12px] font-medium inline-flex items-center justify-center gap-1 lg:gap-1.5 border transition-colors cursor-pointer min-w-0 ${
               activeMode === 'paste'
                 ? 'bg-[#1b1a18] border-[#1b1a18] text-[#f8f6f2]'
                 : 'bg-transparent border-[#dad3c7] text-[#3d3933] hover:bg-[#efebe3]'
@@ -152,8 +187,56 @@ export const TopBar: React.FC<TopBarProps> = ({
             <span className="hidden lg:inline">Paste Text</span>
             <span className="lg:hidden truncate">Paste</span>
           </button>
+
+          {!isStudio ? (
+            <button
+              id="topbar-enter-key-btn"
+              type="button"
+              onClick={onOpenUnlock}
+              className="h-8 px-2 lg:px-2.5 rounded-md text-[11.5px] sm:text-[12px] font-medium inline-flex items-center justify-center gap-1 border border-[#dad3c7] text-[#3d3933] hover:bg-[#efebe3] hover:text-[#1b1a18] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+            >
+              <KeyRound className="w-3.5 h-3.5 text-[#a34a32] shrink-0" />
+              <span>Enter key</span>
+            </button>
+          ) : (
+              <button
+                id="topbar-studio-label-mobile"
+                type="button"
+                onClick={onOpenUnlock}
+                title={
+                  isPreviewMode
+                    ? 'Studio Preview active — click to exit or enter a license key'
+                    : 'View or remove Studio license'
+                }
+                className="lg:hidden h-8 px-2 rounded-md border border-[#d8cbb6] bg-[#f4efe6] text-[10px] tracking-[0.06em] uppercase text-[#a34a32] inline-flex items-center justify-center cursor-pointer shrink-0 whitespace-nowrap"
+                style={{ fontFamily: "'JetBrains Mono', monospace" }}
+              >
+                {isPreviewMode ? 'Preview' : 'Studio'}
+              </button>
+          )}
         </div>
       </form>
+
+      {/* Mobile-only import error directly underneath the top URL bar */}
+      {importError && (
+        <div
+          id="mobile-import-error"
+          role="alert"
+          className="lg:hidden mt-2.5 px-3 py-2 rounded-md bg-[#fbf0ec] border border-[#e7c6bc] text-[#8f3822] text-[12px] leading-snug flex items-start justify-between gap-2.5"
+        >
+          <span className="min-w-0 break-words">{importError}</span>
+          {onDismissImportError && (
+            <button
+              type="button"
+              onClick={onDismissImportError}
+              aria-label="Dismiss import error"
+              className="p-0.5 text-[#8f3822]/80 hover:text-[#8f3822] shrink-0 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      )}
     </header>
   );
 };

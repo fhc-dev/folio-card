@@ -3,8 +3,21 @@ import type { CoverImagePalette, EssayBlock, ImportedEssay } from '../types/foli
 const USER_AGENT =
   'Mozilla/5.0 (compatible; FolioCard/0.1; +https://github.com/fhc-dev/folio-card)';
 
-const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+export const MAX_HTML_BYTES = 2 * 1024 * 1024;
+export const MAX_REDIRECTS = 5;
 const FETCH_TIMEOUT_MS = 12000;
+const ALLOWED_PORTS = new Set(['', '80', '443']);
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+export const ALLOWED_IMAGE_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'image/avif',
+]);
+export const RATE_LIMIT_MAX = 30;
+export const RATE_LIMIT_WINDOW_MS = 60_000;
 
 interface SubstackByline {
   name?: string;
@@ -87,26 +100,54 @@ interface SubstackCommentPayload {
   };
 }
 
+export class ResponseTooLargeError extends Error {
+  readonly status = 413;
+
+  constructor(maxBytes: number) {
+    const mb = maxBytes >= 1024 * 1024 ? `${Math.round(maxBytes / (1024 * 1024))} MB` : `${maxBytes} bytes`;
+    super(`Response exceeds ${mb} limit.`);
+    this.name = 'ResponseTooLargeError';
+  }
+}
+
 export function isBlockedHost(hostname: string): boolean {
-  const host = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  const host = hostname
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.+$/, '');
   if (!host) return true;
   if (
     host === 'localhost' ||
     host.endsWith('.localhost') ||
     host.endsWith('.local') ||
+    host === 'internal' ||
+    host.endsWith('.internal') ||
+    host === 'metadata.google.internal' ||
     host === '0.0.0.0' ||
+    host === '::' ||
     host === '::1' ||
-    host.startsWith('fc') ||
-    host.startsWith('fd') ||
-    host.startsWith('fe80:')
+    host === '0:0:0:0:0:0:0:0' ||
+    host === '0:0:0:0:0:0:0:1' ||
+    // Proper IPv6 ULA (fc00::/7) and link-local (fe80::/10) only — avoid matching domains like fcbarcelona.com or fdic.gov
+    /^f[cd][0-9a-f]{2}:/.test(host) ||
+    /^fe[89ab][0-9a-f]:/.test(host) ||
+    // IPv4-mapped IPv6 addresses (dotted-quad ::ffff:127.0.0.1 and hex ::ffff:7f00:1, plus expanded forms)
+    host.startsWith('::ffff:') ||
+    /^(?:0{1,4}:){5}ffff:/.test(host)
   ) {
     return true;
   }
   const ipv4Match = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (ipv4Match) {
-    const [, aStr, bStr] = ipv4Match;
+    const [, aStr, bStr, cStr, dStr] = ipv4Match;
     const a = Number(aStr);
     const b = Number(bStr);
+    const c = Number(cStr);
+    const d = Number(dStr);
+    if (a > 255 || b > 255 || c > 255 || d > 255) {
+      return true;
+    }
     if (
       a === 0 ||
       a === 10 ||
@@ -122,16 +163,30 @@ export function isBlockedHost(hostname: string): boolean {
   return false;
 }
 
+export const INVALID_URL_MESSAGE =
+  'Please enter a valid article URL (for example, https://...).';
+
 export function validatePublicUrl(rawUrl: string): URL {
   const trimmed = rawUrl.trim();
   if (!trimmed) {
-    throw new Error('Please enter a valid URL.');
+    throw new Error(INVALID_URL_MESSAGE);
   }
   const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(trimmed);
   const withProtocol = hasScheme ? trimmed : `https://${trimmed}`;
-  const parsed = new URL(withProtocol);
+  let parsed: URL;
+  try {
+    parsed = new URL(withProtocol);
+  } catch {
+    throw new Error(INVALID_URL_MESSAGE);
+  }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new Error('Only http and https URLs are supported.');
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('URLs with embedded credentials are not allowed.');
+  }
+  if (!ALLOWED_PORTS.has(parsed.port)) {
+    throw new Error('Only standard HTTP/HTTPS ports are allowed.');
   }
   if (isBlockedHost(parsed.hostname)) {
     throw new Error('Local or private network URLs are not allowed.');
@@ -139,23 +194,207 @@ export function validatePublicUrl(rawUrl: string): URL {
   return parsed;
 }
 
-async function fetchWithTimeout(url: string, init?: RequestInit): Promise<Response> {
+/**
+ * Fetches a validated public URL with a timeout and manual redirect handling.
+ * Re-validates every redirect hop with `validatePublicUrl()` before fetching.
+ */
+export async function fetchWithTimeout(url: string, init?: RequestInit): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
-    return await fetch(url, {
-      ...init,
-      redirect: 'follow',
-      signal: controller.signal,
-      headers: {
-        'User-Agent': USER_AGENT,
-        Accept: 'application/json, text/html, application/xml, text/xml;q=0.9, */*;q=0.8',
-        ...(init?.headers ?? {}),
-      },
-    });
+    let currentUrl = validatePublicUrl(url).toString();
+    let redirects = 0;
+
+    while (true) {
+      const res = await fetch(currentUrl, {
+        ...init,
+        redirect: 'manual',
+        signal: controller.signal,
+        headers: {
+          'User-Agent': USER_AGENT,
+          Accept: 'application/json, text/html, application/xml, text/xml;q=0.9, */*;q=0.8',
+          ...(init?.headers ?? {}),
+        },
+      });
+
+      if (!REDIRECT_STATUSES.has(res.status)) {
+        return res;
+      }
+
+      const location = res.headers.get('location');
+      void res.body?.cancel().catch(() => {});
+      if (!location) {
+        throw new Error('Redirect response missing Location header.');
+      }
+
+      redirects += 1;
+      if (redirects > MAX_REDIRECTS) {
+        throw new Error(`Too many redirects (max ${MAX_REDIRECTS}).`);
+      }
+
+      let resolvedNext: URL;
+      try {
+        resolvedNext = new URL(location, currentUrl);
+      } catch {
+        throw new Error('Invalid redirect target URL.');
+      }
+      currentUrl = validatePublicUrl(resolvedNext.toString()).toString();
+    }
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Reads a response body while enforcing a hard byte limit.
+ * Checks `Content-Length` up front and cancels the stream immediately if exceeded.
+ */
+export async function readBodyWithLimit(res: Response, maxBytes: number): Promise<Uint8Array> {
+  const contentLengthHeader = res.headers.get('content-length');
+  if (contentLengthHeader) {
+    const declaredLength = Number(contentLengthHeader.trim());
+    if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+      void res.body?.cancel().catch(() => {});
+      throw new ResponseTooLargeError(maxBytes);
+    }
+  }
+
+  if (!res.body) {
+    const buffer = await res.arrayBuffer();
+    if (buffer.byteLength > maxBytes) {
+      throw new ResponseTooLargeError(maxBytes);
+    }
+    return new Uint8Array(buffer);
+  }
+
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value || value.byteLength === 0) continue;
+    totalBytes += value.byteLength;
+    if (totalBytes > maxBytes) {
+      await reader.cancel().catch(() => {});
+      throw new ResponseTooLargeError(maxBytes);
+    }
+    chunks.push(value);
+  }
+
+  const merged = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return merged;
+}
+
+async function readTextWithLimit(res: Response, maxBytes: number): Promise<string> {
+  const bytes = await readBodyWithLimit(res, maxBytes);
+  return new TextDecoder('utf-8').decode(bytes);
+}
+
+/** Returns the echoed origin only for approved production, preview, or localhost origins. */
+export function getAllowedCorsOrigin(request: Request): string | null {
+  const rawOrigin = request.headers.get('origin')?.trim();
+  if (!rawOrigin || rawOrigin === 'null') return null;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(rawOrigin);
+  } catch {
+    return null;
+  }
+  if (parsed.origin !== rawOrigin) return null;
+
+  if (parsed.protocol === 'https:') {
+    if (
+      parsed.port === '' &&
+      (parsed.hostname === 'folio-card.pages.dev' ||
+        parsed.hostname.endsWith('.folio-card.pages.dev'))
+    ) {
+      return rawOrigin;
+    }
+    return null;
+  }
+
+  if (
+    parsed.protocol === 'http:' &&
+    (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+  ) {
+    return rawOrigin;
+  }
+
+  return null;
+}
+
+function buildCorsHeaders(
+  request: Request,
+  extra?: Record<string, string>
+): Record<string, string> {
+  const headers: Record<string, string> = {
+    Vary: 'Origin',
+    ...(extra ?? {}),
+  };
+  const allowedOrigin = getAllowedCorsOrigin(request);
+  if (allowedOrigin) {
+    headers['Access-Control-Allow-Origin'] = allowedOrigin;
+  }
+  return headers;
+}
+
+const rateLimitStore = new Map<string, number[]>();
+
+function getClientIp(request: Request): string {
+  const cfIp = request.headers.get('cf-connecting-ip')?.trim();
+  if (cfIp) return cfIp;
+  const xff = request.headers.get('x-forwarded-for');
+  if (xff) {
+    const first = xff.split(',')[0]?.trim();
+    if (first) return first;
+  }
+  return 'unknown';
+}
+
+export function checkRateLimit(
+  clientIp: string,
+  now = Date.now()
+): { allowed: true } | { allowed: false; retryAfterSeconds: number } {
+  const windowStart = now - RATE_LIMIT_WINDOW_MS;
+
+  // Lightweight pruning to keep in-memory state bounded on long-lived isolates
+  if (rateLimitStore.size > 500) {
+    for (const [key, list] of rateLimitStore.entries()) {
+      const fresh = list.filter((ts) => ts > windowStart);
+      if (fresh.length === 0) {
+        rateLimitStore.delete(key);
+      } else {
+        rateLimitStore.set(key, fresh);
+      }
+    }
+  }
+
+  const recent = (rateLimitStore.get(clientIp) ?? []).filter((ts) => ts > windowStart);
+  if (recent.length >= RATE_LIMIT_MAX) {
+    const oldest = recent[0];
+    const retryAfterSeconds = Math.max(
+      1,
+      Math.ceil((oldest + RATE_LIMIT_WINDOW_MS - now) / 1000)
+    );
+    rateLimitStore.set(clientIp, recent);
+    return { allowed: false, retryAfterSeconds };
+  }
+
+  recent.push(now);
+  rateLimitStore.set(clientIp, recent);
+  return { allowed: true };
+}
+
+export function resetRateLimiter(): void {
+  rateLimitStore.clear();
 }
 
 export function decodeHtmlEntities(input: string): string {
@@ -750,7 +989,8 @@ async function importSubstackNote(url: URL, commentId: string): Promise<Imported
     try {
       const res = await fetchWithTimeout(endpoint, { headers: { Accept: 'application/json' } });
       if (res.ok) {
-        payload = (await res.json()) as SubstackCommentPayload;
+        const text = await readTextWithLimit(res, MAX_HTML_BYTES);
+        payload = JSON.parse(text) as SubstackCommentPayload;
         break;
       }
     } catch {
@@ -829,7 +1069,8 @@ async function importFromUrl(rawUrl: string): Promise<ImportedEssay> {
       if (apiRes.ok) {
         const contentType = apiRes.headers.get('content-type') ?? '';
         if (contentType.includes('application/json')) {
-          postData = (await apiRes.json()) as SubstackPostPayload;
+          const rawJson = await readTextWithLimit(apiRes, MAX_HTML_BYTES);
+          postData = JSON.parse(rawJson) as SubstackPostPayload;
         }
       }
     } catch {
@@ -849,7 +1090,7 @@ async function importFromUrl(rawUrl: string): Promise<ImportedEssay> {
     if (htmlRes.ok) {
       const contentType = htmlRes.headers.get('content-type') ?? '';
       if (contentType.includes('text/html') || contentType.includes('xhtml')) {
-        html = await htmlRes.text();
+        html = await readTextWithLimit(htmlRes, MAX_HTML_BYTES);
         htmlMeta = extractHtmlMetadata(html);
       }
     }
@@ -942,7 +1183,7 @@ async function importFromUrl(rawUrl: string): Promise<ImportedEssay> {
       headers: { Accept: 'application/rss+xml, application/xml, text/xml' },
     });
     if (rssRes.ok) {
-      const xml = await rssRes.text();
+      const xml = await readTextWithLimit(rssRes, MAX_HTML_BYTES);
       const rssItem = parseRssForPost(xml, slug ?? undefined);
       if (rssItem && rssItem.contentHtml) {
         const blocks = extractBlocksFromHtml(rssItem.contentHtml);
@@ -972,50 +1213,72 @@ async function importFromUrl(rawUrl: string): Promise<ImportedEssay> {
   );
 }
 
-async function handleImageProxy(imageUrlRaw: string): Promise<Response> {
+function jsonResponse(
+  payload: Record<string, unknown>,
+  status: number,
+  request: Request,
+  extraHeaders?: Record<string, string>
+): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: buildCorsHeaders(request, {
+      'Content-Type': 'application/json; charset=utf-8',
+      ...(extraHeaders ?? {}),
+    }),
+  });
+}
+
+async function handleImageProxy(imageUrlRaw: string, request: Request): Promise<Response> {
   const imageUrl = validatePublicUrl(imageUrlRaw);
   const res = await fetchWithTimeout(imageUrl.toString(), {
-    headers: { Accept: 'image/*,*/*;q=0.8' },
+    headers: { Accept: 'image/avif,image/webp,image/png,image/jpeg,image/gif;q=0.9,*/*;q=0.1' },
   });
   if (!res.ok) {
-    return new Response(JSON.stringify({ error: `Image fetch failed (${res.status})` }), {
-      status: 502,
-      headers: {
-        'Content-Type': 'application/json',
-        'Access-Control-Allow-Origin': '*',
-      },
-    });
+    void res.body?.cancel().catch(() => {});
+    return jsonResponse({ error: `Image fetch failed (${res.status})` }, 502, request);
   }
 
-  const contentType = res.headers.get('content-type') ?? '';
-  if (!contentType.startsWith('image/')) {
-    return new Response(JSON.stringify({ error: 'Target URL did not return an image.' }), {
-      status: 415,
-      headers: {
-        'Content-Type': 'application/json',
-        'Access-Control-Allow-Origin': '*',
+  const normalizedType = (res.headers.get('content-type') ?? '')
+    .split(';', 1)[0]
+    .trim()
+    .toLowerCase();
+  if (!ALLOWED_IMAGE_TYPES.has(normalizedType)) {
+    void res.body?.cancel().catch(() => {});
+    return jsonResponse(
+      {
+        error:
+          normalizedType === 'image/svg+xml'
+            ? 'SVG images are not allowed.'
+            : 'Target URL did not return a supported raster image.',
       },
-    });
+      415,
+      request
+    );
   }
 
-  const bytes = await res.arrayBuffer();
-  if (bytes.byteLength > MAX_IMAGE_BYTES) {
-    return new Response(JSON.stringify({ error: 'Image exceeds 10 MB limit.' }), {
-      status: 413,
-      headers: {
-        'Content-Type': 'application/json',
-        'Access-Control-Allow-Origin': '*',
-      },
-    });
+  let bytes: Uint8Array;
+  try {
+    bytes = await readBodyWithLimit(res, MAX_IMAGE_BYTES);
+  } catch (err) {
+    if (err instanceof ResponseTooLargeError) {
+      return jsonResponse({ error: err.message }, 413, request);
+    }
+    throw err;
   }
 
-  return new Response(bytes, {
+  const body: ArrayBuffer =
+    bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+      ? (bytes.buffer as ArrayBuffer)
+      : bytes.slice().buffer;
+
+  return new Response(body, {
     status: 200,
-    headers: {
-      'Content-Type': contentType,
-      'Access-Control-Allow-Origin': '*',
+    headers: buildCorsHeaders(request, {
+      'Content-Type': normalizedType,
       'Cache-Control': 'public, max-age=86400',
-    },
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': 'sandbox',
+    }),
   });
 }
 
@@ -1028,65 +1291,57 @@ export async function handleImportRequest(request: Request): Promise<Response> {
   if (request.method === 'OPTIONS') {
     return new Response(null, {
       status: 204,
-      headers: {
-        'Access-Control-Allow-Origin': '*',
+      headers: buildCorsHeaders(request, {
         'Access-Control-Allow-Methods': 'GET, OPTIONS',
         'Access-Control-Allow-Headers': 'Content-Type',
-      },
+      }),
     });
+  }
+
+  if (request.method !== 'GET') {
+    return jsonResponse({ error: 'Method not allowed.' }, 405, request, {
+      Allow: 'GET, OPTIONS',
+    });
+  }
+
+  const rateLimit = checkRateLimit(getClientIp(request));
+  if (!rateLimit.allowed) {
+    return jsonResponse(
+      { error: 'Too many requests. Please try again shortly.' },
+      429,
+      request,
+      { 'Retry-After': String(rateLimit.retryAfterSeconds) }
+    );
   }
 
   const reqUrl = new URL(request.url);
   const imageParam = reqUrl.searchParams.get('image');
   if (imageParam) {
     try {
-      return await handleImageProxy(imageParam);
+      return await handleImageProxy(imageParam, request);
     } catch (err) {
-      return new Response(
-        JSON.stringify({ error: err instanceof Error ? err.message : 'Invalid image URL' }),
-        {
-          status: 400,
-          headers: {
-            'Content-Type': 'application/json',
-            'Access-Control-Allow-Origin': '*',
-          },
-        }
+      const status = err instanceof ResponseTooLargeError ? 413 : 400;
+      return jsonResponse(
+        { error: err instanceof Error ? err.message : 'Invalid image URL' },
+        status,
+        request
       );
     }
   }
 
   const targetUrl = reqUrl.searchParams.get('url');
   if (!targetUrl) {
-    return new Response(
-      JSON.stringify({ error: 'Missing required ?url= query parameter.' }),
-      {
-        status: 400,
-        headers: {
-          'Content-Type': 'application/json',
-          'Access-Control-Allow-Origin': '*',
-        },
-      }
-    );
+    return jsonResponse({ error: 'Missing required ?url= query parameter.' }, 400, request);
   }
 
   try {
     const essay = await importFromUrl(targetUrl);
-    return new Response(JSON.stringify(essay), {
-      status: 200,
-      headers: {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Access-Control-Allow-Origin': '*',
-        'Cache-Control': 'public, max-age=300',
-      },
+    return jsonResponse(essay as unknown as Record<string, unknown>, 200, request, {
+      'Cache-Control': 'public, max-age=300',
     });
   } catch (err) {
+    const status = err instanceof ResponseTooLargeError ? 413 : 422;
     const message = err instanceof Error ? err.message : 'Failed to import URL.';
-    return new Response(JSON.stringify({ error: message }), {
-      status: 422,
-      headers: {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Access-Control-Allow-Origin': '*',
-      },
-    });
+    return jsonResponse({ error: message }, status, request);
   }
 }

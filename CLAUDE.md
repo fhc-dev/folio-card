@@ -25,13 +25,11 @@ Think **print-magazine editorial craft** paired with a **calm Linear/Notion-grad
 - UI Accent: understated ink terracotta/umber (`#A34A32`) or deep editorial graphite (`#1B1A18`) for active controls.
 
 ### Typography
-- **Editorial Display / Quote Serifs (Fontshare)**:
-  - `Gambarino` — primary display serif for Editorial Paper & Photo cards.
-  - `Boska` — high-contrast literary serif for Book Excerpt & pull quotes.
-- **Editorial Sans (Fontshare)**:
-  - `General Sans` — studio UI, attributions, metadata, and Dark Tech Minimal body.
-  - `Switzer` — crisp Swiss grotesk for List / Framework cards and secondary labels.
-- **Monospace**: `JetBrains Mono` (or system mono fallback) solely for aspect ratios, pixel export dimensions, and numeric counters.
+- **Editorial Display / Quote Serif (SIL OFL 1.1, self-hosted)**:
+  - `Newsreader` — variable optical-size serif (normal & italic) for Editorial Paper, Book Excerpt, Photo + Cover Palette, List headlines, and studio headings.
+- **Editorial Sans (SIL OFL 1.1, self-hosted)**:
+  - `Geist` — studio UI, attributions, metadata, Dark Tech Minimal, and List / Framework body.
+- **Monospace (SIL OFL 1.1, self-hosted)**: `JetBrains Mono` (or system mono fallback) solely for aspect ratios, pixel export dimensions, and numeric counters.
 - **Font Loading**: Always `await document.fonts.ready` before rasterizing any PNG export.
 
 ### Editorial Craft Details
@@ -52,7 +50,7 @@ Think **print-magazine editorial craft** paired with a **calm Linear/Notion-grad
 ```
 folio-card/
 ├── CLAUDE.md                   # Design & architecture rules (this file)
-├── index.html                  # Fontshare & meta tags
+├── index.html                  # Meta tags & favicon
 ├── package.json
 ├── tsconfig.json
 ├── vite.config.ts              # Vite + Tailwind v4 + local /api/import dev middleware
@@ -62,7 +60,7 @@ folio-card/
 │       └── import.ts           # Single Cloudflare Pages Function (import + safe image proxy)
 └── src/
     ├── main.tsx
-    ├── index.css               # Design tokens, Fontshare utilities, grain helpers
+    ├── index.css               # Design tokens, self-hosted SIL OFL fonts, grain helpers
     ├── App.tsx                 # Studio layout, state orchestration, URL/demo/paste flow
     ├── assets/
     │   └── sample-cover.jpg    # Bundled high-craft editorial photograph for sample essay

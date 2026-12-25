@@ -9,9 +9,11 @@ import {
   ImagePlus,
   Layers,
   Loader2,
+  Lock,
   RotateCcw,
 } from 'lucide-react';
 import highlightsData from '../data/highlights.json';
+import { canExportPreset, isStudioPreset } from '../lib/entitlements';
 import { normalizeHexColor, type BrandKit } from '../lib/studioStorage';
 import {
   RATIO_SPECS,
@@ -73,6 +75,8 @@ interface PresetInspectorProps {
     authorHandle?: string;
     publication?: string;
   }) => void;
+  isStudio: boolean;
+  onOpenUnlock: () => void;
   lastExportLabel?: string | null;
 }
 
@@ -120,12 +124,18 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
   pasteHandle,
   pastePublication,
   onUpdatePasteMeta,
+  isStudio,
+  onOpenUnlock,
   lastExportLabel,
 }) => {
   const validBrandAccent = normalizeHexColor(brandKit.accentColor);
-  const hasInvalidBrandHex = Boolean(brandKit.accentColor.trim()) && !validBrandAccent;
+  const hasInvalidBrandHex = isStudio && Boolean(brandKit.accentColor.trim()) && !validBrandAccent;
   const isBusy = isExporting || isCopying || Boolean(batchProgressLabel);
-  const isBrandAccentActive = Boolean(brandKit.enabled && validBrandAccent && activePresetId !== 'photo-palette');
+  const presetLocked = !canExportPreset(activePresetId, isStudio);
+  const brandDisabled = isBusy || !isStudio;
+  const isBrandAccentActive = Boolean(
+    isStudio && brandKit.enabled && validBrandAccent && activePresetId !== 'photo-palette'
+  );
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const spec = RATIO_SPECS[ratio];
 
@@ -258,7 +268,17 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
                       <span className="text-[12.5px] font-medium text-[#1b1a18] truncate">
                         {preset.name}
                       </span>
-                      {active && <Check className="w-3.5 h-3.5 text-[#a34a32] shrink-0" />}
+                      <span className="inline-flex items-center gap-1.5 shrink-0">
+                        {isStudioPreset(preset.id) && (
+                          <span
+                            className="text-[9.5px] uppercase tracking-[0.06em] text-[#7a7367]"
+                            style={{ fontFamily: "'JetBrains Mono', monospace" }}
+                          >
+                            Studio
+                          </span>
+                        )}
+                        {active && <Check className="w-3.5 h-3.5 text-[#a34a32]" />}
+                      </span>
                     </div>
                     <p className="text-[11px] text-[#7a7367] line-clamp-1 mt-0.5">
                       {listDisabled
@@ -268,10 +288,10 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
                           : preset.shortName === 'List'
                             ? 'Numbered & bulleted framework'
                             : preset.shortName === 'Dark'
-                              ? 'Charcoal #121214 · Switzer 500'
+                              ? 'Charcoal #121214 · Geist 500'
                               : preset.shortName === 'Excerpt'
                                 ? 'Literary page & marker highlight'
-                                : 'Cream grain & Gambarino serif'}
+                                : 'Cream grain & Newsreader serif'}
                     </p>
                   </div>
                 </button>
@@ -323,7 +343,7 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
                 placeholder="Publication (hidden when blank)"
                 className="w-full h-8 px-2.5 rounded-md bg-white border border-[#d6cfc3] text-[12px] text-[#1b1a18] placeholder:text-[#9c9487] focus:border-[#1b1a18]/50 disabled:opacity-60 disabled:cursor-not-allowed outline-none"
               />
-              {brandKit.enabled && (
+              {isStudio && brandKit.enabled && (
                 <p className="text-[11px] text-[#7a7367] leading-snug">
                   Brand kit overrides these while it is on.
                 </p>
@@ -482,22 +502,41 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
             <h3 className="text-[11px] font-semibold uppercase tracking-[0.09em] text-[#7a7367]">
               Brand kit
             </h3>
-            <span className="text-[10.5px] text-[#8a8377]">Saved locally</span>
+            <span className="text-[10.5px] text-[#8a8377]">
+              {isStudio ? 'Saved locally' : 'Studio'}
+            </span>
           </div>
+
+          {!isStudio && (
+            <div className="flex items-center justify-between gap-2 text-[11.5px] text-[#5c574f]">
+              <span>Part of the Studio license.</span>
+              <button
+                id="brand-unlock-btn"
+                type="button"
+                onClick={onOpenUnlock}
+                className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#a34a32] hover:underline cursor-pointer shrink-0"
+              >
+                <Lock className="w-3 h-3" />
+                <span>Unlock</span>
+              </button>
+            </div>
+          )}
 
           <button
             id="brand-apply-toggle"
             type="button"
-            disabled={isBusy}
-            onClick={() => onUpdateBrandKit({ enabled: !brandKit.enabled })}
+            disabled={brandDisabled}
+            onClick={() => {
+              if (isStudio) onUpdateBrandKit({ enabled: !brandKit.enabled });
+            }}
             className={`w-full flex items-center justify-between py-1.5 px-1 rounded transition-colors ${
-              isBusy ? 'opacity-60 cursor-not-allowed' : 'hover:bg-[#f0ece4] cursor-pointer'
+              brandDisabled ? 'opacity-60 cursor-not-allowed' : 'hover:bg-[#f0ece4] cursor-pointer'
             }`}
           >
             <span className="text-[12.5px] text-[#2f2c27]">Apply brand to every card</span>
             <span
               className={`w-8 h-[18px] rounded-full p-0.5 transition-colors flex items-center ${
-                brandKit.enabled ? 'bg-[#a34a32] justify-end' : 'bg-[#d4cdc0] justify-start'
+                isStudio && brandKit.enabled ? 'bg-[#a34a32] justify-end' : 'bg-[#d4cdc0] justify-start'
               }`}
             >
               <span className="w-3.5 h-3.5 rounded-full bg-white shadow-xs" />
@@ -508,8 +547,8 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
             <input
               id="brand-name-input"
               type="text"
-              disabled={isBusy}
-              value={brandKit.name}
+              disabled={brandDisabled}
+              value={isStudio ? brandKit.name : ''}
               onChange={(e) => onUpdateBrandKit({ name: e.target.value })}
               placeholder="Display name"
               aria-label="Brand display name"
@@ -518,8 +557,8 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
             <input
               id="brand-handle-input"
               type="text"
-              disabled={isBusy}
-              value={brandKit.handle}
+              disabled={brandDisabled}
+              value={isStudio ? brandKit.handle : ''}
               onChange={(e) => onUpdateBrandKit({ handle: e.target.value })}
               placeholder="Handle (e.g. @you)"
               aria-label="Brand handle"
@@ -528,8 +567,8 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
             <input
               id="brand-publication-input"
               type="text"
-              disabled={isBusy}
-              value={brandKit.publication}
+              disabled={brandDisabled}
+              value={isStudio ? brandKit.publication : ''}
               onChange={(e) => onUpdateBrandKit({ publication: e.target.value })}
               placeholder="Publication name"
               aria-label="Brand publication"
@@ -540,14 +579,14 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
                 aria-hidden="true"
                 className="w-8 h-8 rounded-md border border-[#d6cfc3] shrink-0"
                 style={{
-                  backgroundColor: validBrandAccent ?? '#ebe6dd',
+                  backgroundColor: isStudio ? validBrandAccent ?? '#ebe6dd' : '#ebe6dd',
                 }}
               />
               <input
                 id="brand-accent-input"
                 type="text"
-                disabled={isBusy}
-                value={brandKit.accentColor}
+                disabled={brandDisabled}
+                value={isStudio ? brandKit.accentColor : ''}
                 onChange={(e) => onUpdateBrandKit({ accentColor: e.target.value })}
                 placeholder="Accent hex (#A34A32)"
                 aria-label="Brand accent color hex"
@@ -560,7 +599,7 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
                 Use a 6-digit hex like #A34A32. Invalid values are ignored.
               </p>
             )}
-            {brandKit.enabled && activePresetId === 'photo-palette' && validBrandAccent && (
+            {isStudio && brandKit.enabled && activePresetId === 'photo-palette' && validBrandAccent && (
               <p className="text-[11px] text-[#7a7367] leading-snug">
                 Photo preset keeps colors extracted from the cover image.
               </p>
@@ -576,11 +615,16 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
             <button
               id="copy-image-btn"
               type="button"
-              onClick={onCopyImage}
+              onClick={presetLocked ? onOpenUnlock : onCopyImage}
               disabled={isBusy}
               className="h-10 px-3 rounded-md bg-white border border-[#cfc7b9] text-[#1b1a18] text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 hover:bg-[#efebe3] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer shrink-0"
             >
-              {isCopying ? (
+              {presetLocked ? (
+                <>
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>Unlock</span>
+                </>
+              ) : isCopying ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : copySuccess ? (
                 <>
@@ -598,11 +642,16 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
           <button
             id="export-png-btn"
             type="button"
-            onClick={onExportPng}
+            onClick={presetLocked ? onOpenUnlock : onExportPng}
             disabled={isBusy}
             className="flex-1 h-10 rounded-md bg-[#1b1a18] text-[#f8f6f2] text-[13px] font-medium flex items-center justify-center gap-2 hover:bg-[#2f2c27] active:scale-[0.99] disabled:opacity-60 disabled:cursor-not-allowed transition-all cursor-pointer shadow-xs"
           >
-            {isExporting ? (
+            {presetLocked ? (
+              <>
+                <Lock className="w-4 h-4" />
+                <span>Unlock to export</span>
+              </>
+            ) : isExporting ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
                 <span>Rendering…</span>
@@ -624,7 +673,7 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
         <button
           id="export-all-sizes-btn"
           type="button"
-          onClick={onExportAllSizes}
+          onClick={isStudio ? onExportAllSizes : onOpenUnlock}
           disabled={isBusy}
           className="w-full h-9 rounded-md bg-white border border-[#cfc7b9] text-[#1b1a18] text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 hover:bg-[#efebe3] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
         >
@@ -635,7 +684,11 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
             </>
           ) : (
             <>
-              <Archive className="w-3.5 h-3.5 text-[#a34a32]" />
+              {isStudio ? (
+                <Archive className="w-3.5 h-3.5 text-[#a34a32]" />
+              ) : (
+                <Lock className="w-3.5 h-3.5 text-[#a34a32]" />
+              )}
               <span>All 3 sizes (.zip)</span>
             </>
           )}
@@ -645,7 +698,7 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
           <button
             id="inspector-export-set-btn"
             type="button"
-            onClick={onExportCardSet}
+            onClick={isStudio ? onExportCardSet : onOpenUnlock}
             disabled={isBusy}
             className="w-full h-9 rounded-md bg-transparent border border-[#cfc7b9] text-[#3a362f] text-[12px] font-medium inline-flex items-center justify-center gap-1.5 hover:bg-[#ebe5da] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
           >
@@ -656,7 +709,11 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
               </>
             ) : (
               <>
-                <Layers className="w-3.5 h-3.5" />
+                {isStudio ? (
+                  <Layers className="w-3.5 h-3.5" />
+                ) : (
+                  <Lock className="w-3.5 h-3.5" />
+                )}
                 <span>
                   Export set ({Math.min(cardSetCount, 8)}){cardSetOverCap ? ' — first 8' : ''} (.zip)
                 </span>

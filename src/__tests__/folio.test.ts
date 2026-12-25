@@ -1,9 +1,23 @@
-import { describe, expect, it } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pickDefaultBlock, scoreBlockForDefault } from '../lib/blockScoring';
 import {
+  checkRateLimit,
   classifyJunkBlock,
   extractBlocksFromHtml,
+  fetchWithTimeout,
+  getAllowedCorsOrigin,
+  handleImportRequest,
+  INVALID_URL_MESSAGE,
   isBlockedHost,
+  MAX_IMAGE_BYTES,
+  MAX_REDIRECTS,
+  RATE_LIMIT_MAX,
+  RATE_LIMIT_WINDOW_MS,
+  readBodyWithLimit,
+  resetRateLimiter,
+  ResponseTooLargeError,
   stripHtml,
   validatePublicUrl,
 } from '../lib/importer';
@@ -22,7 +36,35 @@ import {
 } from '../lib/studioStorage';
 import { parsePastedWriting } from '../lib/textParser';
 import { getAutoFitBounds } from '../lib/typography';
-import type { EssayBlock, ImportedEssay } from '../types/folio';
+import { canExportPreset, isStudioPreset, STUDIO_PRESET_IDS } from '../lib/entitlements';
+import {
+  clearStoredLicenseKey,
+  LICENSE_PUBLIC_KEY_JWK,
+  LICENSE_STORAGE_KEY,
+  loadStoredLicenseKey,
+  normalizeLicenseKey,
+  saveStoredLicenseKey,
+  verifyLicenseKey,
+} from '../lib/license';
+import {
+  CHECKOUT_LOAD_ERROR,
+  handlePaddleEvent,
+  PADDLE_CLIENT_TOKEN,
+  PADDLE_PRICE_ID,
+  PADDLE_SCRIPT_URL,
+  setCheckoutCompletedHandler,
+} from '../lib/paddle';
+import {
+  clearStudioPreview,
+  getCheckoutMode,
+  loadStudioPreview,
+  saveStudioPreview,
+  STUDIO_PREVIEW_STORAGE_KEY,
+} from '../lib/checkoutMode';
+import { LandingPage } from '../components/LandingPage';
+import { TopBar } from '../components/TopBar';
+import { UnlockDialog } from '../components/UnlockDialog';
+import type { EssayBlock, ImportedEssay, PresetId } from '../types/folio';
 
 describe('importer URL & SSRF validation', () => {
   it('blocks loopback, private RFC1918, link-local, and local hostnames', () => {
@@ -562,5 +604,606 @@ describe('remembered studio preferences & batch filenames', () => {
     expect(resolveEffectivePresetId('dark-tech-minimal', true)).toBe('dark-tech-minimal');
     expect(resolveEffectivePresetId('photo-palette', false)).toBe('photo-palette');
     expect(resolveEffectivePresetId('book-excerpt', true)).toBe('book-excerpt');
+  });
+});
+
+function bytesToBase64Url(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+async function generateTestKeyPair() {
+  const pair = await crypto.subtle.generateKey(
+    { name: 'ECDSA', namedCurve: 'P-256' },
+    true,
+    ['sign', 'verify']
+  );
+  const publicJwk = await crypto.subtle.exportKey('jwk', pair.publicKey);
+  return { privateKey: pair.privateKey, publicJwk };
+}
+
+async function signTestPayload(
+  privateKey: CryptoKey,
+  payload: Record<string, unknown>
+): Promise<{ key: string; payloadB64: string; sigB64: string }> {
+  const payloadBytes = new TextEncoder().encode(JSON.stringify(payload));
+  const payloadB64 = bytesToBase64Url(payloadBytes);
+  const signingInput = new TextEncoder().encode(`FOLIO-1.${payloadB64}`);
+  const sigBuf = await crypto.subtle.sign(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    privateKey,
+    signingInput
+  );
+  const sigB64 = bytesToBase64Url(new Uint8Array(sigBuf));
+  return { key: `FOLIO-1.${payloadB64}.${sigB64}`, payloadB64, sigB64 };
+}
+
+describe('entitlements & offline Studio license verification', () => {
+  const allPresets: PresetId[] = [
+    'editorial-paper',
+    'book-excerpt',
+    'dark-tech-minimal',
+    'photo-palette',
+    'list-framework',
+  ];
+
+  it('gates all presets except Editorial Paper for export in free mode', () => {
+    expect([...STUDIO_PRESET_IDS]).toEqual([
+      'book-excerpt',
+      'photo-palette',
+      'dark-tech-minimal',
+      'list-framework',
+    ]);
+
+    for (const id of allPresets) {
+      expect(canExportPreset(id, true), `Studio should export ${id}`).toBe(true);
+      expect(canExportPreset(id, false), `Free export rule for ${id}`).toBe(!isStudioPreset(id));
+    }
+
+    expect(canExportPreset('editorial-paper', false)).toBe(true);
+    expect(canExportPreset('dark-tech-minimal', false)).toBe(false);
+    expect(canExportPreset('list-framework', false)).toBe(false);
+    expect(canExportPreset('book-excerpt', false)).toBe(false);
+    expect(canExportPreset('photo-palette', false)).toBe(false);
+  });
+
+  it('verifies valid ECDSA P-256 keys and rejects tampered, wrong-key, malformed, and unavailable keys', async () => {
+    const pairA = await generateTestKeyPair();
+    const pairB = await generateTestKeyPair();
+    const payload = { v: 1, id: 'test-license-001', plan: 'studio', iat: '2026-12-24' };
+    const signed = await signTestPayload(pairA.privateKey, payload);
+
+    // 1. Valid key
+    const ok = await verifyLicenseKey(signed.key, pairA.publicJwk);
+    expect(ok).toEqual({ valid: true, payload });
+
+    // 2. Tampered payload
+    const tamperedPayloadB64 = bytesToBase64Url(
+      new TextEncoder().encode(JSON.stringify({ ...payload, id: 'test-license-999' }))
+    );
+    expect(
+      await verifyLicenseKey(`FOLIO-1.${tamperedPayloadB64}.${signed.sigB64}`, pairA.publicJwk)
+    ).toEqual({ valid: false, reason: 'invalid' });
+
+    // 3. Tampered signature (flip a byte inside the 64-byte payload, avoiding trailing base64 padding bits)
+    const flippedChar = signed.sigB64[10] === 'A' ? 'B' : 'A';
+    const tamperedSig =
+      signed.sigB64.slice(0, 10) + flippedChar + signed.sigB64.slice(11);
+    expect(
+      await verifyLicenseKey(`FOLIO-1.${signed.payloadB64}.${tamperedSig}`, pairA.publicJwk)
+    ).toEqual({ valid: false, reason: 'invalid' });
+
+    // 4. Wrong public key
+    expect(await verifyLicenseKey(signed.key, pairB.publicJwk)).toEqual({
+      valid: false,
+      reason: 'invalid',
+    });
+
+    // 5. Malformed string
+    expect(await verifyLicenseKey('not-a-license-key', pairA.publicJwk)).toEqual({
+      valid: false,
+      reason: 'invalid',
+    });
+    expect(await verifyLicenseKey('FOLIO-2.abc.def', pairA.publicJwk)).toEqual({
+      valid: false,
+      reason: 'invalid',
+    });
+
+    // 6. Null public key
+    expect(await verifyLicenseKey(signed.key, null)).toEqual({
+      valid: false,
+      reason: 'unavailable',
+    });
+  });
+
+  it('safely loads, saves, and clears stored license keys without throwing', () => {
+    const mem = createMemoryStorage();
+    expect(loadStoredLicenseKey(mem)).toBeNull();
+    expect(saveStoredLicenseKey('  FOLIO-1.abc.def  ', mem)).toBe(true);
+    expect(mem.getItem(LICENSE_STORAGE_KEY)).toBe('FOLIO-1.abc.def');
+    expect(loadStoredLicenseKey(mem)).toBe('FOLIO-1.abc.def');
+    expect(clearStoredLicenseKey(mem)).toBe(true);
+    expect(loadStoredLicenseKey(mem)).toBeNull();
+
+    const throwingStorage = {
+      ...createMemoryStorage(),
+      getItem: () => {
+        throw new Error('SecurityError');
+      },
+      setItem: () => {
+        throw new Error('SecurityError');
+      },
+      removeItem: () => {
+        throw new Error('SecurityError');
+      },
+    } as Storage;
+    expect(loadStoredLicenseKey(throwingStorage)).toBeNull();
+    expect(saveStoredLicenseKey('FOLIO-1.abc.def', throwingStorage)).toBe(false);
+    expect(clearStoredLicenseKey(throwingStorage)).toBe(false);
+  });
+
+  it('ships a valid P-256 public JWK with no private field and rejects malformed keys', async () => {
+    expect(LICENSE_PUBLIC_KEY_JWK).not.toBeNull();
+    expect(LICENSE_PUBLIC_KEY_JWK?.kty).toBe('EC');
+    expect(LICENSE_PUBLIC_KEY_JWK?.crv).toBe('P-256');
+    expect(LICENSE_PUBLIC_KEY_JWK?.key_ops).toEqual(['verify']);
+    expect(typeof LICENSE_PUBLIC_KEY_JWK?.x).toBe('string');
+    expect(typeof LICENSE_PUBLIC_KEY_JWK?.y).toBe('string');
+    expect('d' in (LICENSE_PUBLIC_KEY_JWK ?? {})).toBe(false);
+
+    // Ensure WebCrypto imports the shipped public key cleanly
+    const imported = await crypto.subtle.importKey(
+      'jwk',
+      LICENSE_PUBLIC_KEY_JWK!,
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      false,
+      ['verify']
+    );
+    expect(imported.type).toBe('public');
+
+    // Malformed keys must be rejected as invalid, not unavailable
+    expect(await verifyLicenseKey('')).toEqual({ valid: false, reason: 'invalid' });
+    expect(await verifyLicenseKey('FOLIO-1.not-valid.sig')).toEqual({
+      valid: false,
+      reason: 'invalid',
+    });
+  });
+
+  it('renders enabled Get a license buttons for live Paddle checkout on landing and unlock dialog', () => {
+    expect(PADDLE_SCRIPT_URL).toBe('https://cdn.paddle.com/paddle/v2/paddle.js');
+    expect(PADDLE_CLIENT_TOKEN).toBe('live_46cc3914b9a03c2f286377c9f8f');
+    expect(PADDLE_PRICE_ID).toBe('pri_01mamvfhg4wpa9dvdtrk38ehyn');
+    expect(CHECKOUT_LOAD_ERROR).toBe("Checkout couldn't load. Please try again.");
+
+    const landingHtml = renderToStaticMarkup(
+      createElement(LandingPage, { checkoutMode: 'paddle' })
+    );
+    const landingBtnMatch = landingHtml.match(
+      /<button[^>]*id="pricing-get-license-btn"[^>]*>([\s\S]*?)<\/button>/
+    );
+    expect(landingBtnMatch).not.toBeNull();
+    expect(landingBtnMatch![0]).not.toMatch(/\sdisabled(=|>|\s)/);
+    expect(landingBtnMatch![1]).toContain('Get a license');
+    expect(landingHtml).toContain('License key is emailed within 24 hours of purchase.');
+    expect(landingHtml).toContain('href="/app?unlock=1"');
+    expect(landingHtml).toContain('Enter license key');
+    expect(landingHtml).not.toContain('Licenses open soon');
+
+    const dialogHtml = renderToStaticMarkup(
+      createElement(UnlockDialog, {
+        isStudio: false,
+        checkoutMode: 'paddle',
+        onClose: () => {},
+        onUnlock: async () => ({ ok: false, message: "That key isn't valid." }),
+        onRemoveLicense: () => {},
+      })
+    );
+    const dialogBtnMatch = dialogHtml.match(
+      /<button[^>]*id="unlock-get-license-btn"[^>]*>([\s\S]*?)<\/button>/
+    );
+    expect(dialogBtnMatch).not.toBeNull();
+    expect(dialogBtnMatch![0]).not.toMatch(/\sdisabled(=|>|\s)/);
+    expect(dialogBtnMatch![1]).toContain('Get a license — $49');
+    expect(dialogHtml).toContain('Paste the key from your purchase email to unlock Studio in this browser.');
+    expect(dialogHtml).toContain('Don’t have a key yet?');
+    expect(dialogHtml).toContain('swlee.dev.9511@gmail.com');
+    expect(dialogHtml).not.toContain('Licenses open soon');
+  });
+
+  it('defaults to demo checkout mode with session-only Studio Preview and never stores fake license keys', () => {
+    expect(getCheckoutMode(undefined)).toBe('demo');
+    expect(getCheckoutMode('')).toBe('demo');
+    expect(getCheckoutMode('demo')).toBe('demo');
+    expect(getCheckoutMode('anything-else')).toBe('demo');
+    expect(getCheckoutMode('paddle')).toBe('paddle');
+    expect(getCheckoutMode('  PADDLE  ')).toBe('paddle');
+
+    const sessionMem = createMemoryStorage();
+    const localMem = createMemoryStorage();
+    expect(loadStudioPreview(sessionMem)).toBe(false);
+    expect(saveStudioPreview(true, sessionMem)).toBe(true);
+    expect(sessionMem.getItem(STUDIO_PREVIEW_STORAGE_KEY)).toBe('1');
+    expect(loadStudioPreview(sessionMem)).toBe(true);
+    expect(loadStoredLicenseKey(localMem)).toBeNull();
+    expect(localMem.length).toBe(0);
+    expect(clearStudioPreview(sessionMem)).toBe(true);
+    expect(loadStudioPreview(sessionMem)).toBe(false);
+
+    // Default LandingPage renders honest demo preview notice without Paddle checkout CTA
+    const demoLandingHtml = renderToStaticMarkup(createElement(LandingPage));
+    expect(demoLandingHtml).toContain('id="pricing-enable-preview-btn"');
+    expect(demoLandingHtml).toContain('Enable Studio Preview (this session)');
+    expect(demoLandingHtml).toContain('paused for portfolio preview');
+    expect(demoLandingHtml).not.toContain('id="pricing-get-license-btn"');
+    expect(demoLandingHtml).toContain('href="/app?unlock=1"');
+
+    // Default UnlockDialog shows session preview CTA while keeping offline key input
+    const demoDialogHtml = renderToStaticMarkup(
+      createElement(UnlockDialog, {
+        isStudio: false,
+        onClose: () => {},
+        onUnlock: async () => ({ ok: false, message: "That key isn't valid." }),
+        onRemoveLicense: () => {},
+      })
+    );
+    expect(demoDialogHtml).toContain('id="unlock-enable-preview-btn"');
+    expect(demoDialogHtml).toContain('Enable Studio Preview (this session)');
+    expect(demoDialogHtml).toContain('id="license-key-input"');
+    expect(demoDialogHtml).not.toContain('id="unlock-get-license-btn"');
+
+    // Active preview UnlockDialog shows Exit preview mode instead of Remove license
+    const activePreviewDialogHtml = renderToStaticMarkup(
+      createElement(UnlockDialog, {
+        isStudio: true,
+        isPreviewMode: true,
+        onClose: () => {},
+        onUnlock: async () => ({ ok: false, message: "That key isn't valid." }),
+        onRemoveLicense: () => {},
+      })
+    );
+    expect(activePreviewDialogHtml).toContain('id="exit-preview-btn"');
+    expect(activePreviewDialogHtml).toContain('Exit preview mode');
+    expect(activePreviewDialogHtml).not.toContain('id="remove-license-btn"');
+
+    // TopBar shows subtle Preview label during session preview mode
+    const previewTopBarHtml = renderToStaticMarkup(
+      createElement(TopBar, {
+        activeMode: 'import',
+        onModeChange: () => {},
+        onImportUrl: () => {},
+        onTrySample: () => {},
+        onOpenUnlock: () => {},
+        isImporting: false,
+        isSampleLoaded: true,
+        isStudio: true,
+        isPreviewMode: true,
+      })
+    );
+    expect(previewTopBarHtml).toContain('>Preview</button>');
+  });
+
+  it('normalizes pasted license keys with quotes, wrapper text, spaces, and line breaks', async () => {
+    const pair = await generateTestKeyPair();
+    const payload = { v: 1, id: 'norm-test-001', plan: 'studio', iat: '2026-12-24' };
+    const signed = await signTestPayload(pair.privateKey, payload);
+    const midPayload = Math.floor(signed.payloadB64.length / 2);
+    const midSig = Math.floor(signed.sigB64.length / 2);
+
+    const wrapped = [
+      'Your license key: "FOLIO-1.',
+      `  ${signed.payloadB64.slice(0, midPayload)}`,
+      `  ${signed.payloadB64.slice(midPayload)}.`,
+      `  ${signed.sigB64.slice(0, midSig)} ${signed.sigB64.slice(midSig)}"`,
+      '',
+      'Thanks for supporting Folio Card!',
+    ].join('\n');
+
+    expect(normalizeLicenseKey(wrapped)).toBe(signed.key);
+    expect(normalizeLicenseKey(`  “${signed.key}”  `)).toBe(signed.key);
+    expect(normalizeLicenseKey('   ')).toBe('');
+
+    // Verify end-to-end with messy paste + storage persistence
+    expect(await verifyLicenseKey(wrapped, pair.publicJwk)).toEqual({ valid: true, payload });
+    const mem = createMemoryStorage();
+    expect(saveStoredLicenseKey(wrapped, mem)).toBe(true);
+    expect(mem.getItem(LICENSE_STORAGE_KEY)).toBe(signed.key);
+  });
+
+  it('invokes checkout.completed callback with customer email and ignores other Paddle events', () => {
+    const calls: Array<{ email?: string }> = [];
+    setCheckoutCompletedHandler((details) => calls.push(details));
+    try {
+      handlePaddleEvent({ name: 'checkout.opened', data: { customer: { email: 'a@b.com' } } });
+      handlePaddleEvent({ name: 'checkout.completed', data: { customer: { email: '  buyer@example.com  ' } } });
+      handlePaddleEvent({ name: 'checkout.completed', data: {} });
+      handlePaddleEvent({ name: 'checkout.closed' });
+    } finally {
+      setCheckoutCompletedHandler(null);
+    }
+    expect(calls).toEqual([{ email: 'buyer@example.com' }, { email: undefined }]);
+  });
+
+  it('returns a friendly error message for invalid URL strings', () => {
+    for (const bad of ['', '   ', 'http://', 'https://exa mple.com', '://missing-scheme']) {
+      expect(() => validatePublicUrl(bad), `expected friendly error for ${JSON.stringify(bad)}`).toThrow(
+        INVALID_URL_MESSAGE
+      );
+    }
+    expect(INVALID_URL_MESSAGE).toBe('Please enter a valid article URL (for example, https://...).');
+  });
+});
+
+describe('importer security hardening', () => {
+  beforeEach(() => {
+    resetRateLimiter();
+  });
+
+  afterEach(() => {
+    resetRateLimiter();
+    vi.restoreAllMocks();
+  });
+
+  it('allows legitimate fc*/fd* domains and blocks trailing-dot, internal, IPv6, and IPv4-mapped hosts', () => {
+    const allowed = ['fcbarcelona.com', 'fdic.gov', 'www.fdic.gov', 'fe80.example.com'];
+    for (const host of allowed) {
+      expect(isBlockedHost(host), `expected ${host} to be allowed`).toBe(false);
+      expect(validatePublicUrl(`https://${host}/article`).hostname).toBe(host);
+    }
+
+    const blocked = [
+      'localhost.',
+      'sub.localhost.',
+      'metadata.google.internal',
+      'metadata.google.internal.',
+      'service.internal',
+      '::',
+      '0:0:0:0:0:0:0:0',
+      '0:0:0:0:0:0:0:1',
+      '::ffff:127.0.0.1',
+      '::ffff:7f00:1',
+      '[::ffff:127.0.0.1]',
+      '0000:0000:0000:0000:0000:ffff:7f00:0001',
+      'fc00::1',
+      'fd12::1',
+      'fe80::1',
+    ];
+    for (const host of blocked) {
+      expect(isBlockedHost(host), `expected ${host} to be blocked`).toBe(true);
+    }
+  });
+
+  it('rejects embedded credentials and non-standard ports while allowing standard HTTP/HTTPS ports', () => {
+    expect(() => validatePublicUrl('http://user:pass@example.com')).toThrow(/credentials/i);
+    expect(() => validatePublicUrl('https://token@example.com/post')).toThrow(/credentials/i);
+    expect(() => validatePublicUrl('http://example.com:6379')).toThrow(/ports/i);
+    expect(() => validatePublicUrl('https://example.com:8080/api')).toThrow(/ports/i);
+    expect(() => validatePublicUrl('http://example.com:3000')).toThrow(/ports/i);
+
+    expect(validatePublicUrl('http://example.com:80/post').hostname).toBe('example.com');
+    expect(validatePublicUrl('https://example.com:443/post').hostname).toBe('example.com');
+    expect(validatePublicUrl('https://example.com/post').hostname).toBe('example.com');
+  });
+
+  it('blocks SSRF redirects and enforces maximum redirect hops', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(null, {
+        status: 302,
+        headers: { Location: 'http://169.254.169.254/latest/meta-data/' },
+      })
+    );
+
+    await expect(fetchWithTimeout('https://example.com/start')).rejects.toThrow(/private/i);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy.mock.calls[0]?.[1]?.redirect).toBe('manual');
+
+    // Relative redirect on a valid public host succeeds
+    fetchSpy.mockReset();
+    fetchSpy
+      .mockResolvedValueOnce(
+        new Response(null, { status: 301, headers: { Location: '/final-post' } })
+      )
+      .mockResolvedValueOnce(new Response('ok', { status: 200 }));
+    const okRes = await fetchWithTimeout('https://example.com/old-post');
+    expect(okRes.status).toBe(200);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(fetchSpy.mock.calls[1]?.[0]).toBe('https://example.com/final-post');
+
+    // Exceeding MAX_REDIRECTS fails cleanly
+    fetchSpy.mockReset();
+    fetchSpy.mockImplementation(
+      async () =>
+        new Response(null, {
+          status: 302,
+          headers: { Location: 'https://example.com/loop' },
+        })
+    );
+    await expect(fetchWithTimeout('https://example.com/loop')).rejects.toThrow(
+      new RegExp(`Too many redirects \\(max ${MAX_REDIRECTS}\\)`)
+    );
+    expect(fetchSpy).toHaveBeenCalledTimes(MAX_REDIRECTS + 1);
+  });
+
+  it('rejects SVG and non-raster image proxy responses with 415 and adds nosniff/sandbox headers on PNG', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    for (const mime of ['image/svg+xml', 'image/svg+xml; charset=utf-8', 'text/html']) {
+      fetchSpy.mockResolvedValueOnce(
+        new Response('<svg onload="alert(1)"></svg>', {
+          status: 200,
+          headers: { 'Content-Type': mime },
+        })
+      );
+      const res = await handleImportRequest(
+        new Request('https://folio-card.pages.dev/api/import?image=https://cdn.example.com/a.svg')
+      );
+      expect(res.status, `expected 415 for ${mime}`).toBe(415);
+    }
+
+    const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+    fetchSpy.mockResolvedValueOnce(
+      new Response(pngBytes, {
+        status: 200,
+        headers: { 'Content-Type': 'image/png; charset=binary' },
+      })
+    );
+    const pngRes = await handleImportRequest(
+      new Request('https://folio-card.pages.dev/api/import?image=https://cdn.example.com/cover.png')
+    );
+    expect(pngRes.status).toBe(200);
+    expect(pngRes.headers.get('content-type')).toBe('image/png');
+    expect(pngRes.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(pngRes.headers.get('content-security-policy')).toBe('sandbox');
+    expect(new Uint8Array(await pngRes.arrayBuffer())).toEqual(pngBytes);
+  });
+
+  it('enforces streaming byte limits without buffering past the cap and returns 413 for oversized images', async () => {
+    // 1. Oversized Content-Length rejects before reading stream
+    let pullCount = 0;
+    const cancelSpy = vi.fn();
+    const declaredStream = new ReadableStream<Uint8Array>({
+      pull() {
+        pullCount += 1;
+      },
+      cancel: cancelSpy,
+    });
+    await expect(
+      readBodyWithLimit(
+        new Response(declaredStream, { headers: { 'Content-Length': '500' } }),
+        100
+      )
+    ).rejects.toBeInstanceOf(ResponseTooLargeError);
+    expect(pullCount).toBe(0);
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
+
+    // 2. Chunk-by-chunk stream cancels immediately when crossing maxBytes
+    const chunks = [new Uint8Array(40), new Uint8Array(40), new Uint8Array(40), new Uint8Array(40)];
+    let index = 0;
+    const streamCancel = vi.fn();
+    const chunkedStream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (index < chunks.length) {
+          controller.enqueue(chunks[index]);
+          index += 1;
+        } else {
+          controller.close();
+        }
+      },
+      cancel: streamCancel,
+    });
+    await expect(readBodyWithLimit(new Response(chunkedStream), 100)).rejects.toBeInstanceOf(
+      ResponseTooLargeError
+    );
+    expect(index).toBeLessThan(chunks.length);
+    expect(streamCancel).toHaveBeenCalledTimes(1);
+
+    // 3. Oversized image proxy response returns HTTP 413
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(new Uint8Array(1), {
+        status: 200,
+        headers: {
+          'Content-Type': 'image/jpeg',
+          'Content-Length': String(MAX_IMAGE_BYTES + 1),
+        },
+      })
+    );
+    const tooLargeRes = await handleImportRequest(
+      new Request('https://folio-card.pages.dev/api/import?image=https://cdn.example.com/huge.jpg')
+    );
+    expect(tooLargeRes.status).toBe(413);
+  });
+
+  it('restricts HTTP methods, scopes CORS origins with Vary: Origin, and enforces per-IP rate limits', async () => {
+    // Disallowed method returns 405 with Allow header
+    const postRes = await handleImportRequest(
+      new Request('https://folio-card.pages.dev/api/import?url=https://example.com', {
+        method: 'POST',
+      })
+    );
+    expect(postRes.status).toBe(405);
+    expect(postRes.headers.get('allow')).toBe('GET, OPTIONS');
+
+    // Allowed origins are echoed with Vary: Origin
+    const allowedOrigins = [
+      'https://folio-card.pages.dev',
+      'https://abc123.folio-card.pages.dev',
+      'http://localhost:5173',
+      'http://127.0.0.1:4173',
+    ];
+    for (const origin of allowedOrigins) {
+      const optRes = await handleImportRequest(
+        new Request('https://folio-card.pages.dev/api/import', {
+          method: 'OPTIONS',
+          headers: { Origin: origin },
+        })
+      );
+      expect(optRes.status).toBe(204);
+      expect(optRes.headers.get('access-control-allow-origin')).toBe(origin);
+      expect(optRes.headers.get('vary')).toBe('Origin');
+    }
+
+    // Disallowed origins and missing Origin never get Access-Control-Allow-Origin
+    const disallowedOrigins = [
+      'https://evil.example',
+      'https://evil-folio-card.pages.dev',
+      'https://folio-card.pages.dev.evil.com',
+      'http://localhost.evil.com:5173',
+      'null',
+    ];
+    for (const origin of disallowedOrigins) {
+      const req = new Request('https://folio-card.pages.dev/api/import', {
+        method: 'OPTIONS',
+        headers: { Origin: origin },
+      });
+      expect(getAllowedCorsOrigin(req), `expected ${origin} disallowed`).toBeNull();
+      const res = await handleImportRequest(req);
+      expect(res.headers.get('access-control-allow-origin')).toBeNull();
+      expect(res.headers.get('vary')).toBe('Origin');
+    }
+
+    const noOriginRes = await handleImportRequest(
+      new Request('https://folio-card.pages.dev/api/import')
+    );
+    expect(noOriginRes.headers.get('access-control-allow-origin')).toBeNull();
+    expect(noOriginRes.headers.get('vary')).toBe('Origin');
+
+    // Rate limiting: 30 allowed per window per IP, 31st returns 429 with Retry-After
+    for (let i = 0; i < RATE_LIMIT_MAX; i += 1) {
+      const res = await handleImportRequest(
+        new Request('https://folio-card.pages.dev/api/import', {
+          headers: { 'CF-Connecting-IP': '203.0.113.10' },
+        })
+      );
+      expect(res.status).toBe(400); // missing ?url=, still counted
+    }
+    const limitedRes = await handleImportRequest(
+      new Request('https://folio-card.pages.dev/api/import', {
+        headers: { 'CF-Connecting-IP': '203.0.113.10' },
+      })
+    );
+    expect(limitedRes.status).toBe(429);
+    expect(Number(limitedRes.headers.get('retry-after'))).toBeGreaterThanOrEqual(1);
+    const limitedBody = (await limitedRes.json()) as { error?: string };
+    expect(limitedBody.error).toMatch(/too many requests/i);
+
+    // Different IP via X-Forwarded-For is unaffected
+    const otherIpRes = await handleImportRequest(
+      new Request('https://folio-card.pages.dev/api/import', {
+        headers: { 'X-Forwarded-For': '198.51.100.7, 10.0.0.1' },
+      })
+    );
+    expect(otherIpRes.status).toBe(400);
+
+    // Sliding window frees slots once the window expires
+    resetRateLimiter();
+    const baseTime = 1_000_000;
+    for (let i = 0; i < RATE_LIMIT_MAX; i += 1) {
+      expect(checkRateLimit('192.0.2.5', baseTime + i).allowed).toBe(true);
+    }
+    const blocked = checkRateLimit('192.0.2.5', baseTime + RATE_LIMIT_MAX);
+    expect(blocked.allowed).toBe(false);
+    expect(checkRateLimit('192.0.2.5', baseTime + RATE_LIMIT_WINDOW_MS + 1).allowed).toBe(true);
   });
 });
