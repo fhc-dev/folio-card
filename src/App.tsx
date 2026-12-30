@@ -677,20 +677,26 @@ export function App() {
     return node;
   };
 
-  const renderBatchJob = useCallback(async (job: BatchRenderJob) => {
-    const ready = new Promise<void>((resolve) => {
-      batchReadyResolverRef.current = resolve;
-    });
-    setBatchJob(job);
-    await ready;
-    const node = batchExportRef.current;
-    if (!node) throw new Error('Batch export canvas unavailable.');
-    return renderCardPngBlob({
-      element: node,
-      ratio: job.ratio,
-      presetId: job.preset.id,
-    });
-  }, []);
+  const renderBatchJob = useCallback(
+    async (job: BatchRenderJob, options?: { skipIfOverflowing?: boolean }) => {
+      const ready = new Promise<void>((resolve) => {
+        batchReadyResolverRef.current = resolve;
+      });
+      setBatchJob(job);
+      await ready;
+      const node = batchExportRef.current;
+      if (!node) throw new Error('Batch export canvas unavailable.');
+      if (options?.skipIfOverflowing && node.dataset.overflowing === 'true') {
+        return null;
+      }
+      return renderCardPngBlob({
+        element: node,
+        ratio: job.ratio,
+        presetId: job.preset.id,
+      });
+    },
+    []
+  );
 
   const handleExportPng = useCallback(async () => {
     if (anyExportBusy) return;
@@ -698,6 +704,7 @@ export function App() {
       setUnlockDialogOpen(true);
       return;
     }
+    if (textOverflow) return;
     setIsExporting(true);
     setExportSuccess(false);
     setExportError(null);
@@ -719,7 +726,7 @@ export function App() {
     } finally {
       setIsExporting(false);
     }
-  }, [activePresetId, anyExportBusy, brandEssay.title, isStudio, ratio]);
+  }, [activePresetId, anyExportBusy, brandEssay.title, isStudio, ratio, textOverflow]);
 
   const handleCopyImage = useCallback(async () => {
     if (anyExportBusy || !canCopyImage) return;
@@ -727,6 +734,7 @@ export function App() {
       setUnlockDialogOpen(true);
       return;
     }
+    if (textOverflow) return;
     setIsCopying(true);
     setCopySuccess(false);
     setExportError(null);
@@ -747,7 +755,7 @@ export function App() {
     } finally {
       setIsCopying(false);
     }
-  }, [activePresetId, anyExportBusy, canCopyImage, isStudio, ratio]);
+  }, [activePresetId, anyExportBusy, canCopyImage, isStudio, ratio, textOverflow]);
 
   const handleShareCard = useCallback(async () => {
     if (anyExportBusy || !canShareFiles) return;
@@ -755,6 +763,7 @@ export function App() {
       setUnlockDialogOpen(true);
       return;
     }
+    if (textOverflow) return;
     setIsSharing(true);
     setExportError(null);
 
@@ -781,7 +790,7 @@ export function App() {
     } finally {
       setIsSharing(false);
     }
-  }, [activePresetId, anyExportBusy, brandEssay, canShareFiles, isStudio, postSelection, ratio]);
+  }, [activePresetId, anyExportBusy, brandEssay, canShareFiles, isStudio, postSelection, ratio, textOverflow]);
 
   const handleExportAllSizes = useCallback(async () => {
     if (anyExportBusy) return;
@@ -794,19 +803,27 @@ export function App() {
     setBatchExportKind('all-sizes');
     const total = ALL_EXPORT_RATIOS.length;
     const entries: Array<{ name: string; data: Uint8Array }> = [];
+    const skippedRatios: string[] = [];
     let totalBytes = 0;
 
     try {
       for (let i = 0; i < total; i++) {
         const targetRatio = ALL_EXPORT_RATIOS[i];
         setBatchProgressLabel(`Rendering ${i + 1} of ${total}…`);
-        const rendered = await renderBatchJob({
-          key: `all-${Date.now()}-${i}-${targetRatio}`,
-          block: effectiveActiveBlock,
-          joinedBlocks: effectiveBlocks,
-          preset: activePreset,
-          ratio: targetRatio,
-        });
+        const rendered = await renderBatchJob(
+          {
+            key: `all-${Date.now()}-${i}-${targetRatio}`,
+            block: effectiveActiveBlock,
+            joinedBlocks: effectiveBlocks,
+            preset: activePreset,
+            ratio: targetRatio,
+          },
+          { skipIfOverflowing: true }
+        );
+        if (!rendered) {
+          skippedRatios.push(`${RATIO_SPECS[targetRatio].friendlyLabel} (${targetRatio})`);
+          continue;
+        }
         const buf = new Uint8Array(await rendered.blob.arrayBuffer());
         entries.push({
           name: buildSingleFilename(brandEssay.title, activePreset.id, targetRatio),
@@ -815,10 +832,24 @@ export function App() {
         totalBytes += rendered.bytes;
       }
 
+      if (entries.length === 0) {
+        setExportError(
+          'None of the 5 formats could fit this selection without clipping. Select fewer sentences and try again.'
+        );
+        return;
+      }
+
       const zipBlob = createZipBlob(entries);
       const slug = slugifyEssayTitle(brandEssay.title);
       downloadBlob(zipBlob, `${slug}-${activePreset.id}-all-sizes-2x.zip`);
-      setLastExportLabel(`3 sizes · ${formatBytes(totalBytes)} PNGs in ZIP`);
+      if (skippedRatios.length > 0) {
+        setLastExportLabel(`${entries.length}/${total} sizes · ${formatBytes(totalBytes)} PNGs in ZIP`);
+        setExportError(
+          `Skipped ${skippedRatios.join(', ')} because the text did not fit without clipping.`
+        );
+      } else {
+        setLastExportLabel(`${entries.length} sizes · ${formatBytes(totalBytes)} PNGs in ZIP`);
+      }
     } catch (err) {
       setExportError(err instanceof Error ? err.message : 'Could not export all sizes.');
     } finally {
@@ -841,6 +872,7 @@ export function App() {
     const exportBlocks = orderedSetBlocks.slice(0, CARD_SET_MAX);
     const total = exportBlocks.length;
     const entries: Array<{ name: string; data: Uint8Array }> = [];
+    const skippedCards: number[] = [];
     let totalBytes = 0;
 
     try {
@@ -851,13 +883,20 @@ export function App() {
             ? EDITORIAL_PAPER_PRESET
             : activePreset;
         setBatchProgressLabel(`Rendering ${i + 1} of ${total}…`);
-        const rendered = await renderBatchJob({
-          key: `set-${Date.now()}-${i}-${blockItem.id}`,
-          block: blockItem,
-          joinedBlocks: [blockItem],
-          preset: targetPreset,
-          ratio,
-        });
+        const rendered = await renderBatchJob(
+          {
+            key: `set-${Date.now()}-${i}-${blockItem.id}`,
+            block: blockItem,
+            joinedBlocks: [blockItem],
+            preset: targetPreset,
+            ratio,
+          },
+          { skipIfOverflowing: true }
+        );
+        if (!rendered) {
+          skippedCards.push(i + 1);
+          continue;
+        }
         const buf = new Uint8Array(await rendered.blob.arrayBuffer());
         entries.push({
           name: buildSetEntryFilename(i, brandEssay.title, targetPreset.id, ratio),
@@ -866,10 +905,24 @@ export function App() {
         totalBytes += rendered.bytes;
       }
 
+      if (entries.length === 0) {
+        setExportError(
+          `None of the selected cards could fit in ${RATIO_SPECS[ratio].friendlyLabel} (${ratio}) without clipping. Switch to a taller format and try again.`
+        );
+        return;
+      }
+
       const zipBlob = createZipBlob(entries);
       const slug = slugifyEssayTitle(brandEssay.title);
-      downloadBlob(zipBlob, `${slug}-set-${total}-cards-2x.zip`);
-      setLastExportLabel(`${total} cards · ${formatBytes(totalBytes)} PNGs in ZIP`);
+      downloadBlob(zipBlob, `${slug}-set-${entries.length}-cards-2x.zip`);
+      if (skippedCards.length > 0) {
+        setLastExportLabel(`${entries.length}/${total} cards · ${formatBytes(totalBytes)} PNGs in ZIP`);
+        setExportError(
+          `Skipped card(s) ${skippedCards.join(', ')} because the text did not fit without clipping.`
+        );
+      } else {
+        setLastExportLabel(`${entries.length} cards · ${formatBytes(totalBytes)} PNGs in ZIP`);
+      }
     } catch (err) {
       setExportError(err instanceof Error ? err.message : 'Could not export card set.');
     } finally {
@@ -1016,8 +1069,8 @@ export function App() {
               role="alert"
               className="mt-2.5 max-w-md text-center px-3 py-1.5 rounded-md bg-[#fbf0ec] border border-[#e7c6bc] text-[#8f3822] text-[12px] leading-snug"
             >
-              Text cannot fit at the minimum size for {spec.friendlyLabel} ({spec.label}). Select
-              fewer sentences or switch to a taller format.
+              Text cannot fit at the minimum size for {spec.friendlyLabel} ({spec.label}). Export is
+              disabled for this format — shorten the selection or switch to a taller format.
             </p>
           )}
         </section>
@@ -1051,6 +1104,7 @@ export function App() {
           onUploadPhoto={setCustomPhotoUrl}
           onResetPhoto={() => setCustomPhotoUrl(null)}
           isExporting={isExporting}
+          isOverflowing={textOverflow}
           exportSuccess={exportSuccess}
           onExportPng={handleExportPng}
           onExportAllSizes={handleExportAllSizes}
@@ -1095,7 +1149,7 @@ export function App() {
               id="mobile-share-card-btn"
               type="button"
               onClick={presetLocked ? handleOpenUnlock : handleShareCard}
-              disabled={anyExportBusy}
+              disabled={anyExportBusy || (!presetLocked && textOverflow)}
               className="h-10 px-3 rounded-md bg-[#a34a32] text-[#f8f6f2] text-[12px] font-medium inline-flex items-center justify-center gap-1 disabled:opacity-60 shrink-0"
             >
               {presetLocked ? (
@@ -1112,7 +1166,7 @@ export function App() {
             <button
               type="button"
               onClick={presetLocked ? handleOpenUnlock : handleCopyImage}
-              disabled={anyExportBusy}
+              disabled={anyExportBusy || (!presetLocked && textOverflow)}
               className="h-10 px-2.5 rounded-md bg-white border border-[#cfc7b9] text-[#1b1a18] text-[12px] font-medium inline-flex items-center justify-center gap-1 disabled:opacity-50 shrink-0"
             >
               {presetLocked ? (
@@ -1139,7 +1193,7 @@ export function App() {
             type="button"
             onClick={isStudio ? handleExportAllSizes : handleOpenUnlock}
             disabled={anyExportBusy}
-            aria-label="Export all 3 sizes as ZIP"
+            aria-label="Export all 5 sizes as ZIP"
             className="h-10 px-2.5 rounded-md bg-white border border-[#cfc7b9] text-[#1b1a18] text-[12px] font-medium inline-flex items-center justify-center gap-1 disabled:opacity-50 shrink-0"
           >
             {batchExportKind === 'all-sizes' && isBatchExporting ? (
@@ -1151,14 +1205,14 @@ export function App() {
                 ) : (
                   <Lock className="w-3.5 h-3.5 text-[#a34a32]" />
                 )}
-                <span>3 sizes</span>
+                <span>5 sizes</span>
               </>
             )}
           </button>
           <button
             type="button"
             onClick={presetLocked ? handleOpenUnlock : handleExportPng}
-            disabled={anyExportBusy}
+            disabled={anyExportBusy || (!presetLocked && textOverflow)}
             className="flex-1 h-10 rounded-md bg-[#1b1a18] text-[#f8f6f2] text-[13px] font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-60 min-w-0"
           >
             {presetLocked ? (

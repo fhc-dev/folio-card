@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   extractSourceDomain,
+  formatDisplaySourceUrl,
   getPublicSourceUrl,
   resolveAttribution,
 } from '../lib/attribution';
+import { ALL_EXPORT_RATIOS } from '../lib/batchExport';
 import {
   ALT_TEXT_MAX_CHARS,
   buildAltText,
@@ -274,3 +276,151 @@ describe('source attribution guarantee & fallback logic', () => {
     expect(pastedEmpty.needsAuthorPrompt).toBe(true);
   });
 });
+
+describe('St. sentence splitter edge cases', () => {
+  it('splits St. when used as a street suffix followed by a new sentence', () => {
+    expect(splitSentences('I live on Main St. It is quiet.').map((s) => s.text)).toEqual([
+      'I live on Main St.',
+      'It is quiet.',
+    ]);
+    expect(splitSentences('Main St. It is quiet.').map((s) => s.text)).toEqual([
+      'Main St.',
+      'It is quiet.',
+    ]);
+    expect(splitSentences('Meet me at 5th St. We leave at noon.').map((s) => s.text)).toEqual([
+      'Meet me at 5th St.',
+      'We leave at noon.',
+    ]);
+  });
+
+  it('keeps St. Louis, St. Germain, and lowercase st. together', () => {
+    expect(splitSentences('St. Louis is a great city.').map((s) => s.text)).toEqual([
+      'St. Louis is a great city.',
+    ]);
+    expect(splitSentences('St. Germain is nearby.').map((s) => s.text)).toEqual([
+      'St. Germain is nearby.',
+    ]);
+    expect(splitSentences('We visited St. Germain.').map((s) => s.text)).toEqual([
+      'We visited St. Germain.',
+    ]);
+    expect(splitSentences('Visit St. Louis this spring.').map((s) => s.text)).toEqual([
+      'Visit St. Louis this spring.',
+    ]);
+    expect(splitSentences('Mount St. Helens is tall.').map((s) => s.text)).toEqual([
+      'Mount St. Helens is tall.',
+    ]);
+    expect(splitSentences('Walk down main st. Please.').map((s) => s.text)).toEqual([
+      'Walk down main st. Please.',
+    ]);
+  });
+});
+
+describe('twitter-text v3 X character weighting', () => {
+  it('weights Korean, CJK, emoji (incl. ZWJ & flags), ellipsis, quotes, em-dash, and URLs per X spec', () => {
+    expect(countPostChars('한글', 'x')).toBe(4);
+    expect(countPostChars('漢字', 'x')).toBe(4);
+    expect(countPostChars('😀', 'x')).toBe(2);
+    expect(countPostChars('👨‍👩‍👧‍👦', 'x')).toBe(2);
+    expect(countPostChars('🇰🇷', 'x')).toBe(2);
+    expect(countPostChars('…', 'x')).toBe(2);
+    expect(countPostChars('“”—', 'x')).toBe(3);
+    expect(countPostChars('https://example.kr/%EA%B8%80/very/long/path', 'x')).toBe(23);
+  });
+
+  it('enforces the exact 280 weighted-char boundary for Korean and emoji', () => {
+    const exact140Korean = '가'.repeat(140);
+    expect(countPostChars(exact140Korean, 'x')).toBe(280);
+
+    const exactEssay: ImportedEssay = {
+      sourceUrl: 'pasted://local',
+      sourceType: 'paste',
+      title: '',
+      publication: '',
+      author: '',
+      blocks: [],
+    };
+    // Quotes add 2 weight-1 chars -> 139 Korean chars (278) + 2 = 280 exact
+    const exactWithQuotes = buildPostText(exactEssay, { text: '가'.repeat(139) }, 'x');
+    expect(countPostChars(exactWithQuotes, 'x')).toBe(280);
+    expect(exactWithQuotes).toBe(`“${'가'.repeat(139)}”`);
+
+    // 140 Korean chars + 2 quotes = 282 -> must truncate cleanly to <= 280
+    const overByTwo = buildPostText(exactEssay, { text: '가'.repeat(140) }, 'x');
+    expect(countPostChars(overByTwo, 'x')).toBeLessThanOrEqual(280);
+    expect(overByTwo).toContain('…');
+
+    // Emoji boundary: 139 😀 (278) + 2 quotes = 280 exact
+    const exactEmoji = buildPostText(exactEssay, { text: '😀'.repeat(139) }, 'x');
+    expect(countPostChars(exactEmoji, 'x')).toBe(280);
+    const overEmoji = buildPostText(exactEssay, { text: '😀'.repeat(140) }, 'x');
+    expect(countPostChars(overEmoji, 'x')).toBeLessThanOrEqual(280);
+  });
+});
+
+describe('decoded caption URLs & list formatting', () => {
+  const koreanEssay: ImportedEssay = {
+    sourceUrl: 'https://example.kr/%EA%B8%80',
+    sourceType: 'article',
+    title: 'Three Habits',
+    publication: 'Commonplace Dispatch',
+    author: 'Hannah Lindqvist',
+    authorHandle: '@hlindqvist',
+    blocks: [],
+  };
+
+  it('decodes non-ASCII URLs in captions while keeping share-intent URLs percent-encoded', () => {
+    expect(formatDisplaySourceUrl('https://example.kr/%EA%B8%80')).toBe('https://example.kr/글');
+    const post = buildPostText(koreanEssay, { text: 'Short quote.' }, 'x');
+    expect(post).toContain('https://example.kr/글');
+    expect(post).not.toContain('%EA%B8%80');
+
+    const xIntent = buildShareIntentUrl('x', post);
+    expect(xIntent).toContain(encodeURIComponent('https://example.kr/글'));
+    const linkedinIntent = buildShareIntentUrl('linkedin', post, koreanEssay.sourceUrl);
+    expect(linkedinIntent).toBe(
+      'https://www.linkedin.com/sharing/share-offsite/?url=https%3A%2F%2Fexample.kr%2F%25EA%25B8%2580'
+    );
+  });
+
+  it('omits curly quotes around list selections and formats list alt text cleanly', () => {
+    const orderedSelection = {
+      text: 'Finish what you start. Readers stay longer.',
+      blockType: 'list' as const,
+      ordered: true,
+      items: ['Finish what you start.', 'Readers stay longer.'],
+    };
+    const post = buildPostText(koreanEssay, orderedSelection, 'linkedin');
+    expect(post.startsWith('1. Finish what you start.\n2. Readers stay longer.')).toBe(true);
+    expect(post).not.toContain('“');
+    expect(post).not.toContain('”');
+
+    const orderedAlt = buildAltText(koreanEssay, orderedSelection);
+    expect(orderedAlt).toBe(
+      'List card: Three Habits: 1. Finish what you start., 2. Readers stay longer. — Hannah Lindqvist, Commonplace Dispatch'
+    );
+    expect(orderedAlt.startsWith('—')).toBe(false);
+
+    const unorderedSelection = {
+      text: 'Keep plain words. Cut filler.',
+      blockType: 'list' as const,
+      ordered: false,
+      items: ['Keep plain words.', 'Cut filler.'],
+    };
+    const unorderedPost = buildPostText(koreanEssay, unorderedSelection, 'threads');
+    expect(unorderedPost.startsWith('- Keep plain words.\n- Cut filler.')).toBe(true);
+    expect(unorderedPost).not.toContain('“');
+
+    const unorderedAlt = buildAltText(koreanEssay, unorderedSelection);
+    expect(unorderedAlt).toBe(
+      'List card: Three Habits: Keep plain words., Cut filler. — Hannah Lindqvist, Commonplace Dispatch'
+    );
+    expect(unorderedAlt).not.toContain(': —');
+  });
+});
+
+describe('all-5-sizes batch export list', () => {
+  it('includes 1.91:1 and 9:16 alongside 1:1, 4:5, and 16:9', () => {
+    expect(ALL_EXPORT_RATIOS).toEqual(['1:1', '4:5', '16:9', '1.91:1', '9:16']);
+  });
+});
+

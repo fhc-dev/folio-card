@@ -53,6 +53,21 @@ export function getPublicSourceUrl(sourceUrl?: string | null): string | null {
 }
 
 /**
+ * Returns a human-readable HTTP(S) URL with non-ASCII percent-encoded segments decoded
+ * (e.g. `https://example.kr/%EA%B8%80` -> `https://example.kr/글`) while keeping spaces
+ * escaped so URL matching stays intact.
+ */
+export function formatDisplaySourceUrl(sourceUrl?: string | null): string | null {
+  const canonical = getPublicSourceUrl(sourceUrl);
+  if (!canonical) return null;
+  try {
+    return decodeURI(canonical).replace(/ /g, '%20');
+  } catch {
+    return canonical;
+  }
+}
+
+/**
  * Resolves consistent source attribution fields for every card layout and ratio.
  * - Shows author + publication/domain when available.
  * - Falls back to domain when author is empty.

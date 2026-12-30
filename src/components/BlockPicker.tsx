@@ -73,6 +73,7 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
   const anchorRef = useRef<{ blockId: string; sentIdx: number } | null>(null);
   const isDraggingRef = useRef(false);
   const sentenceButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const inlineSentenceRefs = useRef<Map<string, HTMLSpanElement>>(new Map());
 
   const cleanBlocks = useMemo(
     () => essay.blocks.filter((b) => !b.junk),
@@ -312,10 +313,156 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
     const showJoinBtn = !isSetMode && !isJunkCard && block.type !== 'list' && block.type !== 'code';
     const showSetCheckbox = isSetMode && !isJunkCard;
 
+    const isProse = block.type !== 'list' && block.type !== 'code';
+    const blockSentences =
+      isProse && !isSetMode && !isJunkCard ? splitSentences(block.text) : [];
+    const enableInlineSentences = blockSentences.length >= 2;
+
+    const handleInlineSentenceKeyDown = (
+      e: React.KeyboardEvent<HTMLSpanElement>,
+      sentIdx: number
+    ) => {
+      const targetList = isSelected
+        ? flatSentences
+        : blockSentences.map((s) => ({
+            key: `${block.id}::${s.index}`,
+            blockId: block.id,
+            sentIdx: s.index,
+            text: s.text,
+          }));
+      const listIdx = targetList.findIndex(
+        (item) => item.blockId === block.id && item.sentIdx === sentIdx
+      );
+
+      if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        const next = targetList[Math.min(targetList.length - 1, listIdx + 1)];
+        if (next) {
+          inlineSentenceRefs.current.get(next.key)?.focus();
+          if (e.shiftKey && isSelected) {
+            extendSentenceSelection(next.blockId, next.sentIdx);
+          }
+        }
+        return;
+      }
+      if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        const prev = targetList[Math.max(0, listIdx - 1)];
+        if (prev) {
+          inlineSentenceRefs.current.get(prev.key)?.focus();
+          if (e.shiftKey && isSelected) {
+            extendSentenceSelection(prev.blockId, prev.sentIdx);
+          }
+        }
+        return;
+      }
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        if (isBatchExporting) return;
+        if (!isSelected) {
+          onSelectBlock(block);
+          selectSingleSentence(block.id, sentIdx);
+          return;
+        }
+        if (e.shiftKey) {
+          extendSentenceSelection(block.id, sentIdx);
+        } else if (
+          sentenceSelection &&
+          selectedSentenceCount === 1 &&
+          isSentenceSelected(selectedProseBlocks, sentenceSelection, block.id, sentIdx)
+        ) {
+          onChangeSentenceSelection(null);
+        } else {
+          selectSingleSentence(block.id, sentIdx);
+        }
+      }
+    };
+
+    const renderInlineSentences = () => {
+      let cursor = 0;
+      return (
+        <>
+          {blockSentences.map((s) => {
+            const gap = block.text.slice(cursor, s.start);
+            cursor = s.end;
+            const key = `${block.id}::${s.index}`;
+            const sentSelected =
+              isSelected &&
+              Boolean(sentenceSelection) &&
+              isSentenceSelected(selectedProseBlocks, sentenceSelection, block.id, s.index);
+            const sentDimmed = isSelected && Boolean(sentenceSelection) && !sentSelected;
+            return (
+              <React.Fragment key={key}>
+                {gap}
+                <span
+                  ref={(el) => {
+                    if (el) inlineSentenceRefs.current.set(key, el);
+                    else inlineSentenceRefs.current.delete(key);
+                  }}
+                  role="button"
+                  tabIndex={isBatchExporting ? -1 : 0}
+                  data-inline-sentence-key={key}
+                  aria-pressed={sentSelected}
+                  onPointerDown={(e) => {
+                    if (e.button !== 0 || isBatchExporting) return;
+                    e.stopPropagation();
+                    isDraggingRef.current = true;
+                    if (!isSelected) {
+                      onSelectBlock(block);
+                      selectSingleSentence(block.id, s.index);
+                    } else if (e.shiftKey) {
+                      extendSentenceSelection(block.id, s.index);
+                    } else {
+                      selectSingleSentence(block.id, s.index);
+                    }
+                  }}
+                  onPointerEnter={() => {
+                    if (!isDraggingRef.current || isBatchExporting || !isSelected) return;
+                    extendSentenceSelection(block.id, s.index);
+                  }}
+                  onKeyDown={(e) => handleInlineSentenceKeyDown(e, s.index)}
+                  className={`rounded-[2px] px-[1px] -mx-[1px] transition-colors select-none cursor-pointer focus-visible:outline-2 focus-visible:outline-[#a34a32] focus-visible:outline-offset-1 ${
+                    sentSelected
+                      ? 'bg-[#e9c44a]/40 text-[#1b1a18] shadow-[inset_0_-1.5px_0_#a34a32]'
+                      : sentDimmed
+                        ? 'text-[#5c574f] hover:bg-[#e9c44a]/22 hover:text-[#1b1a18]'
+                        : 'hover:bg-[#e9c44a]/25 hover:text-[#1b1a18]'
+                  }`}
+                >
+                  {s.text}
+                </span>
+              </React.Fragment>
+            );
+          })}
+          {block.text.slice(cursor)}
+        </>
+      );
+    };
+
+    const headerLabel = (
+      <div className="flex items-center justify-between gap-2 mb-1">
+        <span
+          className={`inline-flex items-center gap-1 text-[10.5px] uppercase tracking-[0.08em] font-medium ${
+            inSet && isSetMode && !skippedByCap
+              ? 'text-[#a34a32]'
+              : isSelected
+                ? 'text-[#a34a32]'
+                : 'text-[#635d53]'
+          }`}
+        >
+          {iconForType(block.type)}
+          <span>{block.label || block.type}</span>
+        </span>
+        {skippedByCap && (
+          <span className="text-[10px] text-[#8f3822] font-medium">Over cap</span>
+        )}
+      </div>
+    );
+
     return (
       <div
         key={block.id}
-        className={`group relative rounded-md transition-all border ${
+        className={`group relative rounded-md transition-colors border ${
           inSet && isSetMode
             ? skippedByCap
               ? 'bg-[#f4f0e8] border-[#d8cbb6] opacity-70'
@@ -327,69 +474,23 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
                 : 'bg-transparent border-transparent hover:bg-[#f0ece4]'
         }`}
       >
-        <button
-          type="button"
-          disabled={isBatchExporting}
-          onClick={() => {
-            if (showSetCheckbox) {
-              onToggleSetBlock(block);
-            } else {
-              onSelectBlock(block);
-            }
-          }}
-          className={`w-full text-left p-3 ${showJoinBtn || showSetCheckbox ? 'pr-10' : 'pr-3'} ${
-            isBatchExporting ? 'cursor-not-allowed' : 'cursor-pointer'
-          } block`}
-        >
-          <div className="flex items-center justify-between gap-2 mb-1">
-            <span
-              className={`inline-flex items-center gap-1 text-[10.5px] uppercase tracking-[0.08em] font-medium ${
-                inSet && isSetMode && !skippedByCap
-                  ? 'text-[#a34a32]'
-                  : isSelected
-                    ? 'text-[#a34a32]'
-                    : 'text-[#8a8377]'
+        {enableInlineSentences ? (
+          <div className={`w-full text-left p-3 ${showJoinBtn || showSetCheckbox ? 'pr-10' : 'pr-3'}`}>
+            <button
+              type="button"
+              disabled={isBatchExporting}
+              onClick={() => onSelectBlock(block)}
+              aria-label={`Select whole ${block.label || block.type} block`}
+              className={`w-full text-left rounded-[3px] focus-visible:outline-2 focus-visible:outline-[#a34a32] focus-visible:outline-offset-1 ${
+                isBatchExporting ? 'cursor-not-allowed' : 'cursor-pointer'
               }`}
             >
-              {iconForType(block.type)}
-              <span>{block.label || block.type}</span>
-            </span>
-            {skippedByCap && (
-              <span className="text-[10px] text-[#8f3822] font-medium">Over cap</span>
-            )}
-          </div>
-
-          {block.type === 'list' && block.items ? (
-            <ul className="space-y-1 text-[12.5px] leading-[1.4] text-[#2b2925]">
-              {block.items.slice(0, 3).map((item, i) => (
-                <li key={i} className="line-clamp-1">
-                  <span className="text-[#8a8377] mr-1.5 tabular-nums">
-                    {block.ordered ? `${i + 1}.` : '—'}
-                  </span>
-                  {item}
-                </li>
-              ))}
-              {block.items.length > 3 && (
-                <li className="text-[11px] text-[#8a8377]">
-                  +{block.items.length - 3} more items
-                </li>
-              )}
-            </ul>
-          ) : block.type === 'code' ? (
-            <div className="space-y-1">
-              {block.leadIn && (
-                <p className="text-[12px] text-[#454038] line-clamp-1">{block.leadIn}</p>
-              )}
-              <pre
-                className="text-[11px] leading-[1.35] text-[#1b1a18] bg-[#efebe3] border border-[#ded7c9] rounded px-2 py-1 overflow-hidden line-clamp-2 whitespace-pre-wrap"
-                style={{ fontFamily: "'JetBrains Mono', monospace" }}
-              >
-                {block.code ?? block.text}
-              </pre>
-            </div>
-          ) : (
+              {headerLabel}
+            </button>
             <p
-              className={`text-[13px] leading-[1.45] line-clamp-3 ${
+              className={`text-[13px] leading-[1.5] ${
+                isSelected ? '' : 'line-clamp-3'
+              } ${
                 block.type === 'quote' ? 'text-[#1b1a18] italic' : 'text-[#33302b]'
               }`}
               style={
@@ -398,10 +499,70 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
                   : undefined
               }
             >
-              {block.text}
+              {renderInlineSentences()}
             </p>
-          )}
-        </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            disabled={isBatchExporting}
+            onClick={() => {
+              if (showSetCheckbox) {
+                onToggleSetBlock(block);
+              } else {
+                onSelectBlock(block);
+              }
+            }}
+            className={`w-full text-left p-3 ${showJoinBtn || showSetCheckbox ? 'pr-10' : 'pr-3'} ${
+              isBatchExporting ? 'cursor-not-allowed' : 'cursor-pointer'
+            } block rounded-md focus-visible:outline-2 focus-visible:outline-[#a34a32] focus-visible:outline-offset-1`}
+          >
+            {headerLabel}
+
+            {block.type === 'list' && block.items ? (
+              <ul className="space-y-1 text-[12.5px] leading-[1.4] text-[#2b2925]">
+                {block.items.slice(0, 3).map((item, i) => (
+                  <li key={i} className="line-clamp-1">
+                    <span className="text-[#635d53] mr-1.5 tabular-nums">
+                      {block.ordered ? `${i + 1}.` : '—'}
+                    </span>
+                    {item}
+                  </li>
+                ))}
+                {block.items.length > 3 && (
+                  <li className="text-[11px] text-[#635d53]">
+                    +{block.items.length - 3} more items
+                  </li>
+                )}
+              </ul>
+            ) : block.type === 'code' ? (
+              <div className="space-y-1">
+                {block.leadIn && (
+                  <p className="text-[12px] text-[#454038] line-clamp-1">{block.leadIn}</p>
+                )}
+                <pre
+                  className="text-[11px] leading-[1.35] text-[#1b1a18] bg-[#efebe3] border border-[#ded7c9] rounded px-2 py-1 overflow-hidden line-clamp-2 whitespace-pre-wrap"
+                  style={{ fontFamily: "'JetBrains Mono', monospace" }}
+                >
+                  {block.code ?? block.text}
+                </pre>
+              </div>
+            ) : (
+              <p
+                className={`text-[13px] leading-[1.45] line-clamp-3 ${
+                  block.type === 'quote' ? 'text-[#1b1a18] italic' : 'text-[#33302b]'
+                }`}
+                style={
+                  block.type === 'quote'
+                    ? { fontFamily: "'Newsreader', Georgia, serif", fontSize: '14px' }
+                    : undefined
+                }
+              >
+                {block.text}
+              </p>
+            )}
+          </button>
+        )}
 
         {showSetCheckbox && (
           <button

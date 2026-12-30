@@ -59,6 +59,7 @@ interface PresetInspectorProps {
   onUploadPhoto: (dataUrl: string) => void;
   onResetPhoto: () => void;
   isExporting: boolean;
+  isOverflowing: boolean;
   exportSuccess: boolean;
   onExportPng: () => void;
   onExportAllSizes: () => void;
@@ -119,6 +120,7 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
   onUploadPhoto,
   onResetPhoto,
   isExporting,
+  isOverflowing,
   exportSuccess,
   onExportPng,
   onExportAllSizes,
@@ -656,7 +658,8 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
             id="share-card-btn"
             type="button"
             onClick={presetLocked ? onOpenUnlock : onShareCard}
-            disabled={isBusy}
+            disabled={isBusy || (!presetLocked && isOverflowing)}
+            title={!presetLocked && isOverflowing ? 'Shorten the selection or choose a taller format before sharing.' : undefined}
             className="w-full h-10 rounded-md bg-[#a34a32] text-[#f8f6f2] text-[13px] font-medium flex items-center justify-center gap-2 hover:bg-[#8d3f2a] disabled:opacity-60 disabled:cursor-not-allowed transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#1b1a18] focus-visible:outline-offset-2"
           >
             {presetLocked ? (
@@ -684,7 +687,8 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
               id="copy-image-btn"
               type="button"
               onClick={presetLocked ? onOpenUnlock : onCopyImage}
-              disabled={isBusy}
+              disabled={isBusy || (!presetLocked && isOverflowing)}
+              title={!presetLocked && isOverflowing ? 'Shorten the selection or choose a taller format before copying.' : undefined}
               className="h-10 px-3 rounded-md bg-white border border-[#cfc7b9] text-[#1b1a18] text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 hover:bg-[#efebe3] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-[#a34a32] focus-visible:outline-offset-1"
             >
               {presetLocked ? (
@@ -711,7 +715,8 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
             id="export-png-btn"
             type="button"
             onClick={presetLocked ? onOpenUnlock : onExportPng}
-            disabled={isBusy}
+            disabled={isBusy || (!presetLocked && isOverflowing)}
+            title={!presetLocked && isOverflowing ? 'Shorten the selection or choose a taller format before exporting.' : undefined}
             className="flex-1 h-10 rounded-md bg-[#1b1a18] text-[#f8f6f2] text-[13px] font-medium flex items-center justify-center gap-2 hover:bg-[#2f2c27] active:scale-[0.99] disabled:opacity-60 disabled:cursor-not-allowed transition-colors cursor-pointer shadow-xs focus-visible:outline-2 focus-visible:outline-[#a34a32] focus-visible:outline-offset-2"
           >
             {presetLocked ? (
@@ -743,7 +748,7 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
           type="button"
           onClick={isStudio ? onExportAllSizes : onOpenUnlock}
           disabled={isBusy}
-          className="w-full h-9 rounded-md bg-white border border-[#cfc7b9] text-[#1b1a18] text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 hover:bg-[#efebe3] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+          className="w-full h-9 rounded-md bg-white border border-[#cfc7b9] text-[#1b1a18] text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 hover:bg-[#efebe3] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#a34a32] focus-visible:outline-offset-1"
         >
           {batchExportKind === 'all-sizes' && batchProgressLabel ? (
             <>
@@ -757,7 +762,7 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
               ) : (
                 <Lock className="w-3.5 h-3.5 text-[#a34a32]" />
               )}
-              <span>All 3 sizes (.zip)</span>
+              <span>All 5 sizes (.zip)</span>
             </>
           )}
         </button>

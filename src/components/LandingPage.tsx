@@ -164,7 +164,7 @@ const STUDIO_TIER_ITEMS = [
   'All 5 presets (Photo + Cover Palette, Book Excerpt, Dark Tech Minimal, List / Framework)',
   'Brand kit for name, handle, publication, and accent',
   'Remembers your preferred size and style defaults',
-  'Export all 3 sizes and card sets as a zip',
+  'Export all 5 sizes and card sets as a zip',
 ];
 
 function BrandMark() {

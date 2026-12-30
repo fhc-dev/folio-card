@@ -2,7 +2,7 @@ import { zipSync } from 'fflate';
 import type { AspectRatio, PresetId } from '../types/folio';
 
 export const CARD_SET_MAX = 8;
-export const ALL_EXPORT_RATIOS: readonly AspectRatio[] = ['1:1', '4:5', '16:9'];
+export const ALL_EXPORT_RATIOS: readonly AspectRatio[] = ['1:1', '4:5', '16:9', '1.91:1', '9:16'];
 
 export interface ZipEntryInput {
   name: string;

@@ -80,6 +80,64 @@ function getPrecedingToken(text: string, dotIndex: number): string {
   return text.slice(i + 1, dotIndex).replace(OPENING_WRAPPERS, '');
 }
 
+const ST_SENTENCE_STARTERS = new Set([
+  'it', 'he', 'she', 'they', 'we', 'you', 'i', 'the', 'this', 'that', 'these', 'those',
+  'there', 'here', 'then', 'when', 'where', 'while', 'but', 'and', 'or', 'so', 'if',
+  'as', 'in', 'on', 'at', 'my', 'our', 'his', 'her', 'its', 'their', 'your', 'no',
+  'not', 'now', 'after', 'before', 'all', 'some', 'many', 'most', 'however', 'still',
+  'yes', 'well', 'only', 'even', 'just', 'always', 'never', 'people', 'everyone',
+]);
+
+const SAINT_PREFIX_WORDS = new Set(['mount', 'mt', 'mt.', 'fort', 'ft', 'ft.', 'port', 'lake', 'cape']);
+
+function getWordImmediatelyBefore(text: string, tokenStartIndex: number): { word: string; start: number } | null {
+  let end = tokenStartIndex;
+  while (end > 0 && /\s/.test(text[end - 1])) end -= 1;
+  if (end === 0) return null;
+  let start = end;
+  while (start > 0 && !/\s/.test(text[start - 1])) start -= 1;
+  const word = text.slice(start, end).replace(OPENING_WRAPPERS, '').replace(/["'”’)\],;:]+$/, '');
+  return word ? { word, start } : null;
+}
+
+function shouldSplitAfterSt(
+  text: string,
+  dotIndex: number,
+  segStart: number,
+  nextAfterWrapper: string | undefined,
+  nextSnippet: string
+): boolean {
+  const tokenStart = dotIndex - 2; // "St"
+  if (tokenStart < segStart) return false;
+  const rawToken = text.slice(tokenStart, dotIndex);
+  // Lowercase "st." stays non-splitting
+  if (rawToken !== 'St') return false;
+  // Must be followed by a capitalized word starting a new sentence
+  if (!nextAfterWrapper || !/^[A-Z]/.test(nextAfterWrapper)) return false;
+
+  const prev = getWordImmediatelyBefore(text, tokenStart);
+  // "St. Louis is..." at sentence start -> Saint
+  if (!prev) return false;
+  const prevLower = prev.word.toLowerCase();
+  if (SAINT_PREFIX_WORDS.has(prevLower)) return false;
+
+  const isPrevCapitalizedOrOrdinal =
+    /^[A-Z]/.test(prev.word) || /^\d+(?:st|nd|rd|th)$/i.test(prev.word);
+  // "We visited St. Germain." -> preceding word is lowercase -> Saint
+  if (!isPrevCapitalizedOrOrdinal) return false;
+
+  // If preceding capitalized word is the very first word of the sentence (e.g. "Visit St. Louis." vs "Main St. It is quiet."),
+  // split only when the following word is a typical sentence opener.
+  if (prev.start <= segStart) {
+    const nextWordMatch = nextSnippet.replace(OPENING_WRAPPERS, '').match(/^[A-Za-z]+/);
+    const nextWordLower = nextWordMatch ? nextWordMatch[0].toLowerCase() : '';
+    return ST_SENTENCE_STARTERS.has(nextWordLower);
+  }
+
+  // Mid-sentence capitalized/ordinal word + "St." + space + Capitalized word ("Main St. It is quiet.") -> split
+  return true;
+}
+
 function classifyAbbreviationBeforeDot(
   text: string,
   dotIndex: number
@@ -109,9 +167,9 @@ function isUpperStart(ch: string | undefined): boolean {
  * character offsets so joining a contiguous selection matches the original substring
  * byte-for-byte (trimming only leading/trailing whitespace).
  *
- * Handles English abbreviations ("Dr.", "e.g.", "U.S.", single initials), decimals,
- * ellipses ("...", "…"), trailing quotes/brackets, "?" / "!", and Korean sentence
- * endings ("다.", "요.", "죠.", "까?").
+ * Handles English abbreviations ("Dr.", "e.g.", "U.S.", single initials), context-aware
+ * "St." ("Main St. It is quiet." vs "St. Louis"/"St. Germain"), decimals, ellipses,
+ * trailing quotes/brackets, "?" / "!", and Korean sentence endings ("다.", "요.", "죠.", "까?").
  */
 export function splitSentences(rawText: string): SentenceSlice[] {
   const len = rawText.length;
@@ -201,18 +259,26 @@ export function splitSentences(rawText: string): SentenceSlice[] {
       const peekChar = nextSnippet[0];
       const peekAfterWrapper = nextSnippet.replace(OPENING_WRAPPERS, '')[0];
 
-      // Skip single-dot abbreviations (except endable abbrs before a quoted new sentence)
+      // Skip single-dot abbreviations (except "St." as a street suffix and endable abbrs before a quoted sentence)
       if (!isEllipsis && ch === '.' && terminator === '.') {
         const prevChar = rawText[i - 1];
         if (!isHangulChar(prevChar)) {
-          const abbrKind = classifyAbbreviationBeforeDot(rawText, i);
-          if (abbrKind === 'title') {
-            i = closeEnd;
-            continue;
-          }
-          if (abbrKind === 'endable' && !(startsWithOpeningQuote && isUpperStart(peekAfterWrapper))) {
-            i = closeEnd;
-            continue;
+          const token = getPrecedingToken(rawText, i);
+          if (token.toLowerCase() === 'st') {
+            if (!shouldSplitAfterSt(rawText, i, segStart, peekAfterWrapper, nextSnippet)) {
+              i = closeEnd;
+              continue;
+            }
+          } else {
+            const abbrKind = classifyAbbreviationBeforeDot(rawText, i);
+            if (abbrKind === 'title') {
+              i = closeEnd;
+              continue;
+            }
+            if (abbrKind === 'endable' && !(startsWithOpeningQuote && isUpperStart(peekAfterWrapper))) {
+              i = closeEnd;
+              continue;
+            }
           }
         }
       }

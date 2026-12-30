@@ -230,6 +230,7 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
     const bodySlotRef = useRef<HTMLDivElement | null>(null);
     const measureContentRef = useRef<HTMLDivElement | null>(null);
     const [fittedSize, setFittedSize] = useState<number>(fallbackSize);
+    const [isOverflowing, setIsOverflowing] = useState<boolean>(false);
     const [fontEpoch, setFontEpoch] = useState(0);
 
     // Re-run auto-fit once self-hosted fonts finish loading so metrics are exact
@@ -286,6 +287,7 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
       content.style.lineHeight = String(isCode ? 1.45 : getDisplayLineHeight(chosen, leadingKind));
       content.style.setProperty('--folio-fs', `${chosen}px`);
       setFittedSize(chosen);
+      setIsOverflowing(!didFit);
       onOverflowChange?.(!didFit);
     }, [contentSignature, isCode, isList, leadingKind, onOverflowChange, presetKind, ratio]);
 
@@ -525,7 +527,7 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
             minHeight: 0,
             display: 'flex',
             flexDirection: 'column',
-            justifyContent: 'center',
+            justifyContent: isOverflowing ? 'flex-start' : 'center',
             paddingTop: isWide ? 22 : 30,
             paddingBottom: isWide ? 22 : 30,
             overflow: 'hidden',
@@ -702,7 +704,7 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
                 minHeight: 0,
                 display: 'flex',
                 flexDirection: 'column',
-                justifyContent: 'center',
+                justifyContent: isOverflowing ? 'flex-start' : 'center',
                 paddingTop: isWide ? 8 : 28,
                 paddingBottom: isWide ? 8 : 28,
                 overflow: 'hidden',
@@ -856,7 +858,7 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
             minHeight: 0,
             display: 'flex',
             flexDirection: 'column',
-            justifyContent: 'center',
+            justifyContent: isOverflowing ? 'flex-start' : 'center',
             paddingTop: isWide ? 24 : 34,
             paddingBottom: isWide ? 24 : 34,
             overflow: 'hidden',
@@ -1136,7 +1138,7 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
                 minHeight: 0,
                 display: 'flex',
                 flexDirection: 'column',
-                justifyContent: 'center',
+                justifyContent: isOverflowing ? 'flex-start' : 'center',
                 paddingTop: 18,
                 paddingBottom: 18,
                 overflow: 'hidden',
@@ -1326,7 +1328,7 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
               minHeight: 0,
               display: 'flex',
               flexDirection: 'column',
-              justifyContent: 'center',
+              justifyContent: isOverflowing ? 'flex-start' : 'center',
               paddingTop: isWide ? 8 : 20,
               paddingBottom: isWide ? 8 : 20,
               overflow: 'hidden',
@@ -1418,6 +1420,7 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
     const canvasNode = (
       <div
         ref={ref}
+        data-overflowing={isOverflowing ? 'true' : 'false'}
         className={exportMode ? 'exporting-card' : 'card-print-shadow'}
         style={{
           width: spec.width,
