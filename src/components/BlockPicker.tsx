@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlignLeft,
@@ -15,6 +15,11 @@ import {
   Quote,
 } from 'lucide-react';
 import { CARD_SET_MAX } from '../lib/batchExport';
+import {
+  isSentenceSelected,
+  splitSentences,
+  type SentenceSelection,
+} from '../lib/sentences';
 import type { BlockType, EssayBlock, ImportedEssay, PresetId } from '../types/folio';
 
 interface BlockPickerProps {
@@ -24,6 +29,8 @@ interface BlockPickerProps {
   onSelectBlock: (block: EssayBlock) => void;
   onToggleJoinBlock: (block: EssayBlock) => void;
   onClearJoin: () => void;
+  sentenceSelection: SentenceSelection | null;
+  onChangeSentenceSelection: (selection: SentenceSelection | null) => void;
   isSetMode: boolean;
   onToggleSetMode: () => void;
   setBlockIds: string[];
@@ -46,6 +53,8 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
   onSelectBlock,
   onToggleJoinBlock,
   onClearJoin,
+  sentenceSelection,
+  onChangeSentenceSelection,
   isSetMode,
   onToggleSetMode,
   setBlockIds,
@@ -60,6 +69,10 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
 }) => {
   const [filter, setFilter] = useState<FilterTab>('all');
   const [showFiltered, setShowFiltered] = useState(false);
+  const [sentencePickerOpen, setSentencePickerOpen] = useState(false);
+  const anchorRef = useRef<{ blockId: string; sentIdx: number } | null>(null);
+  const isDraggingRef = useRef(false);
+  const sentenceButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
 
   const cleanBlocks = useMemo(
     () => essay.blocks.filter((b) => !b.junk),
@@ -105,6 +118,117 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
 
   const isOverCap = orderedSetIds.length > CARD_SET_MAX;
   const exportableCount = Math.min(orderedSetIds.length, CARD_SET_MAX);
+
+  useEffect(() => {
+    const handlePointerUp = () => {
+      isDraggingRef.current = false;
+    };
+    window.addEventListener('pointerup', handlePointerUp);
+    return () => window.removeEventListener('pointerup', handlePointerUp);
+  }, []);
+
+  const selectedProseBlocks = useMemo(() => {
+    return selectedBlockIds
+      .map((id) => essay.blocks.find((b) => b.id === id))
+      .filter((b): b is EssayBlock => Boolean(b && b.type !== 'list' && b.type !== 'code'));
+  }, [essay.blocks, selectedBlockIds]);
+
+  const selectedSentencesByBlock = useMemo(() => {
+    return selectedProseBlocks.map((b) => ({
+      block: b,
+      sentences: splitSentences(b.text),
+    }));
+  }, [selectedProseBlocks]);
+
+  const flatSentences = useMemo(() => {
+    const list: Array<{ key: string; blockId: string; sentIdx: number; text: string }> = [];
+    for (const entry of selectedSentencesByBlock) {
+      for (const s of entry.sentences) {
+        list.push({
+          key: `${entry.block.id}::${s.index}`,
+          blockId: entry.block.id,
+          sentIdx: s.index,
+          text: s.text,
+        });
+      }
+    }
+    return list;
+  }, [selectedSentencesByBlock]);
+
+  const canPickSentences = !isSetMode && flatSentences.length >= 2;
+  const selectedSentenceCount = useMemo(() => {
+    if (!sentenceSelection) return 0;
+    return flatSentences.filter((s) =>
+      isSentenceSelected(selectedProseBlocks, sentenceSelection, s.blockId, s.sentIdx)
+    ).length;
+  }, [flatSentences, selectedProseBlocks, sentenceSelection]);
+
+  const selectSingleSentence = (blockId: string, sentIdx: number) => {
+    anchorRef.current = { blockId, sentIdx };
+    onChangeSentenceSelection({
+      startBlockId: blockId,
+      startIndex: sentIdx,
+      endBlockId: blockId,
+      endIndex: sentIdx,
+    });
+  };
+
+  const extendSentenceSelection = (blockId: string, sentIdx: number) => {
+    const anchor = anchorRef.current ?? (sentenceSelection
+      ? { blockId: sentenceSelection.startBlockId, sentIdx: sentenceSelection.startIndex }
+      : { blockId, sentIdx });
+    anchorRef.current = anchor;
+    onChangeSentenceSelection({
+      startBlockId: anchor.blockId,
+      startIndex: anchor.sentIdx,
+      endBlockId: blockId,
+      endIndex: sentIdx,
+    });
+  };
+
+  const handleSentenceKeyDown = (
+    e: React.KeyboardEvent<HTMLButtonElement>,
+    flatIdx: number,
+    blockId: string,
+    sentIdx: number
+  ) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      const next = flatSentences[Math.min(flatSentences.length - 1, flatIdx + 1)];
+      if (next) {
+        sentenceButtonRefs.current.get(next.key)?.focus();
+        if (e.shiftKey) {
+          extendSentenceSelection(next.blockId, next.sentIdx);
+        }
+      }
+      return;
+    }
+    if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+      e.preventDefault();
+      const prev = flatSentences[Math.max(0, flatIdx - 1)];
+      if (prev) {
+        sentenceButtonRefs.current.get(prev.key)?.focus();
+        if (e.shiftKey) {
+          extendSentenceSelection(prev.blockId, prev.sentIdx);
+        }
+      }
+      return;
+    }
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      if (e.shiftKey) {
+        extendSentenceSelection(blockId, sentIdx);
+      } else if (
+        sentenceSelection &&
+        selectedSentenceCount === 1 &&
+        isSentenceSelected(selectedProseBlocks, sentenceSelection, blockId, sentIdx)
+      ) {
+        onChangeSentenceSelection(null);
+      } else {
+        selectSingleSentence(blockId, sentIdx);
+      }
+    }
+  };
 
   // Determine which paragraph/quote blocks are immediately adjacent to current joined range
   const joinEligibility = useMemo(() => {
@@ -468,7 +592,7 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
         )}
 
         {!isSetMode && selectedBlockIds.length > 1 && (
-          <div className="mt-2.5 flex items-center justify-between px-2.5 py-1.5 rounded-md bg-[#f1ede5] border border-[#dad2c4] text-[11.5px] text-[#3a362f]">
+          <div className="mt-2.5 flex items-center justify-between px-2.5 py-1.5 rounded-md bg-[#f1ede5] border border-[#dad2c4] text-[12px] text-[#3a362f]">
             <span>{selectedBlockIds.length} blocks combined</span>
             <button
               type="button"
@@ -477,6 +601,105 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
             >
               Split
             </button>
+          </div>
+        )}
+
+        {canPickSentences && (
+          <div className="mt-2.5 pt-2 border-t border-[#e7e1d7]">
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                id="toggle-sentence-picker-btn"
+                aria-expanded={sentencePickerOpen || selectedSentenceCount > 0}
+                onClick={() => setSentencePickerOpen((v) => !v)}
+                className="inline-flex items-center gap-1 text-[12px] font-medium text-[#1b1a18] hover:text-[#a34a32] transition-colors cursor-pointer"
+              >
+                {sentencePickerOpen || selectedSentenceCount > 0 ? (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronRight className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {selectedSentenceCount > 0
+                    ? `${selectedSentenceCount} of ${flatSentences.length} sentences`
+                    : `Pick sentences (${flatSentences.length})`}
+                </span>
+              </button>
+              {selectedSentenceCount > 0 && (
+                <button
+                  type="button"
+                  id="clear-sentence-selection-btn"
+                  onClick={() => {
+                    anchorRef.current = null;
+                    onChangeSentenceSelection(null);
+                  }}
+                  className="text-[12px] text-[#5c574f] hover:text-[#a34a32] cursor-pointer transition-colors"
+                >
+                  Whole block
+                </button>
+              )}
+            </div>
+
+            {(sentencePickerOpen || selectedSentenceCount > 0) && (
+              <div className="mt-2 space-y-1">
+                <p className="text-[12px] leading-snug text-[#5c574f]">
+                  Click to pick one sentence, Shift-click or drag to extend. Arrow keys move, Enter selects.
+                </p>
+                <div
+                  role="group"
+                  aria-label="Sentence selection"
+                  className="mt-1.5 max-h-[168px] overflow-y-auto editorial-scroll space-y-1 pr-0.5"
+                >
+                  {flatSentences.map((sent, flatIdx) => {
+                    const selected = isSentenceSelected(
+                      selectedProseBlocks,
+                      sentenceSelection,
+                      sent.blockId,
+                      sent.sentIdx
+                    );
+                    return (
+                      <button
+                        key={sent.key}
+                        ref={(el) => {
+                          if (el) sentenceButtonRefs.current.set(sent.key, el);
+                          else sentenceButtonRefs.current.delete(sent.key);
+                        }}
+                        type="button"
+                        data-sentence-key={sent.key}
+                        aria-pressed={selected}
+                        onPointerDown={(e) => {
+                          if (e.button !== 0 || isBatchExporting) return;
+                          isDraggingRef.current = true;
+                          if (e.shiftKey) {
+                            extendSentenceSelection(sent.blockId, sent.sentIdx);
+                          } else {
+                            selectSingleSentence(sent.blockId, sent.sentIdx);
+                          }
+                        }}
+                        onPointerEnter={() => {
+                          if (!isDraggingRef.current || isBatchExporting) return;
+                          extendSentenceSelection(sent.blockId, sent.sentIdx);
+                        }}
+                        onKeyDown={(e) => handleSentenceKeyDown(e, flatIdx, sent.blockId, sent.sentIdx)}
+                        className={`w-full text-left px-2 py-1.5 rounded border text-[12px] leading-[1.45] transition-colors select-none cursor-pointer focus-visible:outline-2 focus-visible:outline-[#a34a32] focus-visible:outline-offset-1 ${
+                          selected
+                            ? 'bg-[#f4efe6] border-[#a34a32] text-[#1b1a18]'
+                            : 'bg-white/70 border-[#dfd9cf] text-[#5c574f] hover:border-[#b8ae9e] hover:text-[#1b1a18]'
+                        }`}
+                      >
+                        <span
+                          className="mr-1.5 text-[12px] text-[#635d53] tabular-nums"
+                          style={{ fontFamily: "'JetBrains Mono', monospace" }}
+                        >
+                          {flatIdx + 1}.
+                        </span>
+                        {sent.text}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         )}
 

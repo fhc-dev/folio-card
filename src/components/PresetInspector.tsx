@@ -11,22 +11,30 @@ import {
   Loader2,
   Lock,
   RotateCcw,
+  Share2,
 } from 'lucide-react';
 import highlightsData from '../data/highlights.json';
 import { canExportPreset, isStudioPreset } from '../lib/entitlements';
+import type { PostSelectionInput } from '../lib/postText';
 import { normalizeHexColor, type BrandKit } from '../lib/studioStorage';
 import {
+  RATIO_ORDER,
   RATIO_SPECS,
   type AspectRatio,
   type CardPreset,
   type HighlightColor,
   type HighlightColorId,
+  type ImportedEssay,
   type PresetId,
 } from '../types/folio';
+import { CaptionPanel } from './CaptionPanel';
 
 const HIGHLIGHTS = highlightsData as HighlightColor[];
 
 interface PresetInspectorProps {
+  essay: ImportedEssay;
+  postSelection: PostSelectionInput;
+  needsAuthorPrompt: boolean;
   presets: CardPreset[];
   activePresetId: PresetId;
   onSelectPreset: (id: PresetId) => void;
@@ -63,6 +71,9 @@ interface PresetInspectorProps {
   isCopying: boolean;
   copySuccess: boolean;
   onCopyImage: () => void;
+  canShareFiles: boolean;
+  isSharing: boolean;
+  onShareCard: () => void;
   isListSelected: boolean;
   isPasteMode: boolean;
   pasteTitle: string;
@@ -81,6 +92,9 @@ interface PresetInspectorProps {
 }
 
 export const PresetInspector: React.FC<PresetInspectorProps> = ({
+  essay,
+  postSelection,
+  needsAuthorPrompt,
   presets,
   activePresetId,
   onSelectPreset,
@@ -117,6 +131,9 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
   isCopying,
   copySuccess,
   onCopyImage,
+  canShareFiles,
+  isSharing,
+  onShareCard,
   isListSelected,
   isPasteMode,
   pasteTitle,
@@ -130,7 +147,7 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
 }) => {
   const validBrandAccent = normalizeHexColor(brandKit.accentColor);
   const hasInvalidBrandHex = isStudio && Boolean(brandKit.accentColor.trim()) && !validBrandAccent;
-  const isBusy = isExporting || isCopying || Boolean(batchProgressLabel);
+  const isBusy = isExporting || isCopying || isSharing || Boolean(batchProgressLabel);
   const presetLocked = !canExportPreset(activePresetId, isStudio);
   const brandDisabled = isBusy || !isStudio;
   const isBrandAccentActive = Boolean(
@@ -158,43 +175,50 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
         {/* Aspect Ratio Selector */}
         <section>
           <div className="flex items-center justify-between mb-1.5">
-            <h3 className="text-[11px] font-semibold uppercase tracking-[0.09em] text-[#7a7367]">
+            <h3 className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[#5c574f]">
               Format
             </h3>
             <span
-              className="text-[10.5px] text-[#8a8377] tabular-nums"
+              className="text-[12px] text-[#635d53] tabular-nums"
               style={{ fontFamily: "'JetBrains Mono', monospace" }}
             >
               {spec.exportWidth}×{spec.exportHeight}
             </span>
           </div>
-          <div className="grid grid-cols-3 gap-1.5 bg-[#efebe3] p-1 rounded-md border border-[#e0d9cc]">
-            {(['1:1', '16:9', '4:5'] as AspectRatio[]).map((id) => {
+          <div
+            role="group"
+            aria-label="Export aspect ratio"
+            className="space-y-1 bg-[#efebe3] p-1 rounded-md border border-[#e0d9cc]"
+          >
+            {RATIO_ORDER.map((id) => {
               const r = RATIO_SPECS[id];
               const active = ratio === id;
+              const secondaryText = r.platform ? `${r.label} (${r.platform})` : r.label;
               return (
                 <button
                   key={id}
                   id={`ratio-btn-${id.replace(':', 'x')}`}
                   type="button"
                   disabled={isBusy}
+                  aria-pressed={active}
                   onClick={() => onSelectRatio(id)}
-                  className={`py-1.5 px-1 rounded-[4px] flex flex-col items-center justify-center transition-all ${
+                  className={`w-full py-1.5 px-2.5 rounded-[4px] flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-[#a34a32] focus-visible:outline-offset-1 ${
                     isBusy ? 'opacity-55 cursor-not-allowed' : 'cursor-pointer'
                   } ${
                     active
-                      ? 'bg-[#ffffff] text-[#1b1a18] shadow-[0_1px_2px_rgba(27,26,24,0.1)]'
-                      : 'text-[#5c574f] hover:text-[#1b1a18]'
+                      ? 'bg-white text-[#1b1a18] shadow-[0_1px_2px_rgba(27,26,24,0.1)]'
+                      : 'text-[#5c574f] hover:text-[#1b1a18] hover:bg-white/60'
                   }`}
                 >
-                  <span
-                    className="text-[12px] font-medium tabular-nums leading-none"
-                    style={{ fontFamily: "'JetBrains Mono', monospace" }}
-                  >
-                    {r.label}
+                  <span className="text-[12px] font-medium leading-tight shrink-0">
+                    {r.friendlyLabel}
                   </span>
-                  <span className="text-[9.5px] text-[#8a8377] mt-1 leading-none truncate max-w-full">
-                    {id === '1:1' ? 'Notes' : id === '16:9' ? 'X' : 'LinkedIn'}
+                  <span
+                    className={`text-[12px] tabular-nums leading-tight ${
+                      active ? 'text-[#5c574f]' : 'text-[#635d53]'
+                    }`}
+                  >
+                    {secondaryText}
                   </span>
                 </button>
               );
@@ -606,10 +630,54 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
             )}
           </div>
         </section>
+
+        {/* Post Caption & Alt Text Panel */}
+        <CaptionPanel
+          essay={essay}
+          selection={postSelection}
+          disabled={isBusy}
+        />
       </div>
 
       {/* Pinned Desktop Export Footer */}
       <div className="hidden lg:flex flex-col gap-2 p-4 border-t border-[#dfd9cf] bg-[#f5f2ec]">
+        {needsAuthorPrompt && (
+          <p
+            id="missing-author-prompt"
+            role="status"
+            className="px-2.5 py-1.5 rounded-md bg-[#f5f0e2] border border-[#e1d6b8] text-[#5c4a1e] text-[12px] leading-snug"
+          >
+            Add the author so readers know who wrote this
+          </p>
+        )}
+
+        {canShareFiles && (
+          <button
+            id="share-card-btn"
+            type="button"
+            onClick={presetLocked ? onOpenUnlock : onShareCard}
+            disabled={isBusy}
+            className="w-full h-10 rounded-md bg-[#a34a32] text-[#f8f6f2] text-[13px] font-medium flex items-center justify-center gap-2 hover:bg-[#8d3f2a] disabled:opacity-60 disabled:cursor-not-allowed transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#1b1a18] focus-visible:outline-offset-2"
+          >
+            {presetLocked ? (
+              <>
+                <Lock className="w-4 h-4" />
+                <span>Unlock to share</span>
+              </>
+            ) : isSharing ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Preparing…</span>
+              </>
+            ) : (
+              <>
+                <Share2 className="w-4 h-4" />
+                <span>Share</span>
+              </>
+            )}
+          </button>
+        )}
+
         <div className="flex items-center gap-2">
           {canCopyImage && (
             <button
@@ -617,7 +685,7 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
               type="button"
               onClick={presetLocked ? onOpenUnlock : onCopyImage}
               disabled={isBusy}
-              className="h-10 px-3 rounded-md bg-white border border-[#cfc7b9] text-[#1b1a18] text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 hover:bg-[#efebe3] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer shrink-0"
+              className="h-10 px-3 rounded-md bg-white border border-[#cfc7b9] text-[#1b1a18] text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 hover:bg-[#efebe3] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-[#a34a32] focus-visible:outline-offset-1"
             >
               {presetLocked ? (
                 <>
@@ -644,7 +712,7 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
             type="button"
             onClick={presetLocked ? onOpenUnlock : onExportPng}
             disabled={isBusy}
-            className="flex-1 h-10 rounded-md bg-[#1b1a18] text-[#f8f6f2] text-[13px] font-medium flex items-center justify-center gap-2 hover:bg-[#2f2c27] active:scale-[0.99] disabled:opacity-60 disabled:cursor-not-allowed transition-all cursor-pointer shadow-xs"
+            className="flex-1 h-10 rounded-md bg-[#1b1a18] text-[#f8f6f2] text-[13px] font-medium flex items-center justify-center gap-2 hover:bg-[#2f2c27] active:scale-[0.99] disabled:opacity-60 disabled:cursor-not-allowed transition-colors cursor-pointer shadow-xs focus-visible:outline-2 focus-visible:outline-[#a34a32] focus-visible:outline-offset-2"
           >
             {presetLocked ? (
               <>

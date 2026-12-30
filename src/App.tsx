@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Archive, Check, ChevronLeft, ChevronRight, Copy, Download, Highlighter, Loader2, Lock } from 'lucide-react';
+import { Archive, Check, ChevronLeft, ChevronRight, Copy, Download, Highlighter, Loader2, Lock, Share2 } from 'lucide-react';
 import presetsData from './data/presets.json';
 import { SAMPLE_ESSAY, SAMPLE_INITIAL_HIGHLIGHTS } from './data/sampleEssay';
 import { BlockPicker } from './components/BlockPicker';
@@ -8,6 +8,7 @@ import { PasteModal } from './components/PasteModal';
 import { PresetInspector } from './components/PresetInspector';
 import { TopBar } from './components/TopBar';
 import { UnlockDialog } from './components/UnlockDialog';
+import { resolveAttribution } from './lib/attribution';
 import {
   ALL_EXPORT_RATIOS,
   CARD_SET_MAX,
@@ -31,6 +32,11 @@ import {
   renderCardPngBlob,
   supportsClipboardImageCopy,
 } from './lib/exportPng';
+import { buildPostText, type PostSelectionInput } from './lib/postText';
+import {
+  applySentenceSelectionToBlocks,
+  type SentenceSelection,
+} from './lib/sentences';
 import {
   LICENSE_PUBLIC_KEY_JWK,
   clearStoredLicenseKey,
@@ -97,6 +103,8 @@ export function App() {
   );
   const [essay, setEssay] = useState<ImportedEssay>(SAMPLE_ESSAY);
   const [selectedBlockIds, setSelectedBlockIds] = useState<string[]>([SAMPLE_ESSAY.blocks[0].id]);
+  const [sentenceSelection, setSentenceSelection] = useState<SentenceSelection | null>(null);
+  const [textOverflow, setTextOverflow] = useState(false);
   const [setBlockIds, setSetBlockIds] = useState<string[]>([]);
   const [isSetMode, setIsSetMode] = useState(false);
   const presetBeforeSetRef = useRef<PresetId | null>(null);
@@ -127,10 +135,12 @@ export function App() {
   const [exportError, setExportError] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [isCopying, setIsCopying] = useState(false);
+  const [isSharing, setIsSharing] = useState(false);
   const [exportSuccess, setExportSuccess] = useState(false);
   const [copySuccess, setCopySuccess] = useState(false);
   const [lastExportLabel, setLastExportLabel] = useState<string | null>(null);
   const [canCopyImage, setCanCopyImage] = useState(false);
+  const [canShareFiles, setCanShareFiles] = useState(false);
 
   const [batchJob, setBatchJob] = useState<BatchRenderJob | null>(null);
   const [batchProgressLabel, setBatchProgressLabel] = useState<string | null>(null);
@@ -158,6 +168,19 @@ export function App() {
 
   useEffect(() => {
     setCanCopyImage(supportsClipboardImageCopy());
+    try {
+      if (
+        typeof navigator !== 'undefined' &&
+        typeof navigator.share === 'function' &&
+        typeof navigator.canShare === 'function' &&
+        typeof File !== 'undefined'
+      ) {
+        const probe = new File([new Uint8Array([0])], 'folio-card.png', { type: 'image/png' });
+        setCanShareFiles(navigator.canShare({ files: [probe] }));
+      }
+    } catch {
+      setCanShareFiles(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -269,6 +292,11 @@ export function App() {
   }, [cleanBlocks, essay.blocks, selectedBlockIds]);
 
   const activeBlock: EssayBlock = selectedBlocks[0];
+  const effectiveBlocks = useMemo(
+    () => applySentenceSelectionToBlocks(selectedBlocks, sentenceSelection),
+    [selectedBlocks, sentenceSelection]
+  );
+  const effectiveActiveBlock: EssayBlock = effectiveBlocks[0] ?? activeBlock;
   const isListSelected = selectedBlocks.length === 1 && activeBlock.type === 'list';
   const activeBlockIndex = useMemo(() => {
     const idx = cleanBlocks.findIndex((b) => b.id === activeBlock.id);
@@ -294,6 +322,22 @@ export function App() {
     () => (isStudio ? applyBrandKit(essay, brandKit, { applyAccent: applyBrandAccent }) : essay),
     [applyBrandAccent, brandKit, essay, isStudio]
   );
+  const attribution = useMemo(() => resolveAttribution(brandEssay), [brandEssay]);
+  const postSelection = useMemo<PostSelectionInput>(() => {
+    if (effectiveBlocks.length === 1 && effectiveBlocks[0].type === 'list') {
+      const b = effectiveBlocks[0];
+      return {
+        text: b.text,
+        blockType: 'list',
+        items: b.items,
+        ordered: b.ordered,
+      };
+    }
+    return {
+      text: effectiveBlocks.map((b) => b.text.trim()).filter(Boolean).join('\n\n'),
+      blockType: effectiveBlocks[0]?.type,
+    };
+  }, [effectiveBlocks]);
   const validBrandAccent =
     isStudio && brandKit.enabled ? normalizeHexColor(brandKit.accentColor) : null;
   const effectiveUseSourceAccent = Boolean(validBrandAccent && applyBrandAccent) || useSourceAccent;
@@ -349,6 +393,7 @@ export function App() {
 
   const handleSelectSingleBlock = useCallback((block: EssayBlock) => {
     setSelectedBlockIds([block.id]);
+    setSentenceSelection(null);
   }, []);
 
   const handleToggleJoinBlock = useCallback(
@@ -357,7 +402,11 @@ export function App() {
       setSelectedBlockIds((prev) => {
         if (prev.includes(block.id)) {
           if (prev.length <= 1) return prev;
-          return prev.filter((id) => id !== block.id);
+          const next = prev.filter((id) => id !== block.id);
+          setSentenceSelection((curr) =>
+            curr && (curr.startBlockId === block.id || curr.endBlockId === block.id) ? null : curr
+          );
+          return next;
         }
         if (prev.length >= 3) return prev;
         const combined = [...prev, block.id];
@@ -375,9 +424,10 @@ export function App() {
 
   const handleClearJoin = useCallback(() => {
     setSelectedBlockIds((prev) => (prev.length > 0 ? [prev[0]] : [cleanBlocks[0].id]));
+    setSentenceSelection(null);
   }, [cleanBlocks]);
 
-  const exportActive = isExporting || isCopying;
+  const exportActive = isExporting || isCopying || isSharing;
   const isBatchExporting = Boolean(batchProgressLabel);
   const anyExportBusy = exportActive || isBatchExporting;
 
@@ -510,6 +560,7 @@ export function App() {
   const handleTrySample = useCallback(() => {
     setEssay(SAMPLE_ESSAY);
     setSelectedBlockIds([SAMPLE_ESSAY.blocks[0].id]);
+    setSentenceSelection(null);
     setSetBlockIds([]);
     setIsSetMode(false);
     presetBeforeSetRef.current = null;
@@ -540,6 +591,7 @@ export function App() {
       setEssay(imported);
       const best = pickDefaultBlock(imported.blocks) ?? imported.blocks[0];
       setSelectedBlockIds([best.id]);
+      setSentenceSelection(null);
       setSetBlockIds([]);
       setIsSetMode(false);
       presetBeforeSetRef.current = null;
@@ -592,6 +644,7 @@ export function App() {
     setEssay(parsed);
     const best = pickDefaultBlock(parsed.blocks) ?? parsed.blocks[0];
     setSelectedBlockIds([best.id]);
+    setSentenceSelection(null);
     setSetBlockIds([]);
     setIsSetMode(false);
     presetBeforeSetRef.current = null;
@@ -610,6 +663,7 @@ export function App() {
       if (cleanBlocks.length <= 1) return;
       const nextIdx = (activeBlockIndex + delta + cleanBlocks.length) % cleanBlocks.length;
       setSelectedBlockIds([cleanBlocks[nextIdx].id]);
+      setSentenceSelection(null);
     },
     [activeBlockIndex, cleanBlocks]
   );
@@ -695,6 +749,40 @@ export function App() {
     }
   }, [activePresetId, anyExportBusy, canCopyImage, isStudio, ratio]);
 
+  const handleShareCard = useCallback(async () => {
+    if (anyExportBusy || !canShareFiles) return;
+    if (!canExportPreset(activePresetId, isStudio)) {
+      setUnlockDialogOpen(true);
+      return;
+    }
+    setIsSharing(true);
+    setExportError(null);
+
+    try {
+      const node = await waitForExportNode();
+      const filename = buildSingleFilename(brandEssay.title, activePresetId, ratio);
+      const rendered = await renderCardPngBlob({
+        element: node,
+        ratio,
+        presetId: activePresetId,
+      });
+      const pngFile = new File([rendered.blob], filename, { type: 'image/png' });
+      const text = buildPostText(brandEssay, postSelection, 'generic');
+      await navigator.share({ files: [pngFile], text });
+      setLastExportLabel(`${rendered.width}×${rendered.height} · ${formatBytes(rendered.bytes)} · ${rendered.colors}c`);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return;
+      }
+      if (err instanceof Error && err.name === 'AbortError') {
+        return;
+      }
+      setExportError(err instanceof Error ? err.message : 'Could not share card.');
+    } finally {
+      setIsSharing(false);
+    }
+  }, [activePresetId, anyExportBusy, brandEssay, canShareFiles, isStudio, postSelection, ratio]);
+
   const handleExportAllSizes = useCallback(async () => {
     if (anyExportBusy) return;
     if (!isStudio) {
@@ -714,8 +802,8 @@ export function App() {
         setBatchProgressLabel(`Rendering ${i + 1} of ${total}…`);
         const rendered = await renderBatchJob({
           key: `all-${Date.now()}-${i}-${targetRatio}`,
-          block: activeBlock,
-          joinedBlocks: selectedBlocks,
+          block: effectiveActiveBlock,
+          joinedBlocks: effectiveBlocks,
           preset: activePreset,
           ratio: targetRatio,
         });
@@ -739,7 +827,7 @@ export function App() {
       setBatchProgressLabel(null);
       setBatchExportKind(null);
     }
-  }, [activeBlock, activePreset, anyExportBusy, brandEssay.title, isStudio, renderBatchJob, selectedBlocks]);
+  }, [activePreset, anyExportBusy, brandEssay.title, effectiveActiveBlock, effectiveBlocks, isStudio, renderBatchJob]);
 
   const handleExportCardSet = useCallback(async () => {
     if (anyExportBusy || orderedSetBlocks.length === 0) return;
@@ -835,6 +923,8 @@ export function App() {
           onSelectBlock={handleSelectSingleBlock}
           onToggleJoinBlock={handleToggleJoinBlock}
           onClearJoin={handleClearJoin}
+          sentenceSelection={sentenceSelection}
+          onChangeSentenceSelection={setSentenceSelection}
           isSetMode={isSetMode}
           onToggleSetMode={handleToggleSetMode}
           setBlockIds={setBlockIds}
@@ -855,8 +945,8 @@ export function App() {
         >
           <CardCanvas
             essay={brandEssay}
-            block={activeBlock}
-            joinedBlocks={selectedBlocks}
+            block={effectiveActiveBlock}
+            joinedBlocks={effectiveBlocks}
             preset={activePreset}
             ratio={ratio}
             highlights={highlights}
@@ -866,11 +956,12 @@ export function App() {
             showDate={showDate}
             useSourceAccent={effectiveUseSourceAccent}
             onToggleWord={handleToggleWord}
+            onOverflowChange={setTextOverflow}
             scale={previewScale}
           />
 
           {/* Calm floating studio footer strip */}
-          <div className="mt-4 lg:mt-5 flex items-center gap-2.5 sm:gap-3 px-3 py-1.5 rounded-full bg-[#f8f6f2]/88 backdrop-blur-sm border border-[#dcd5c9] shadow-[0_2px_8px_rgba(20,17,14,0.06)] text-[11.5px] text-[#5c574f] max-w-full">
+          <div className="mt-4 lg:mt-5 flex items-center gap-2.5 sm:gap-3 px-3 py-1.5 rounded-full bg-[#f8f6f2]/88 backdrop-blur-sm border border-[#dcd5c9] shadow-[0_2px_8px_rgba(20,17,14,0.06)] text-[12px] text-[#5c574f] max-w-full">
             <div className="flex items-center gap-0.5 shrink-0">
               <button
                 type="button"
@@ -883,11 +974,13 @@ export function App() {
               </button>
               <span
                 className="px-1.5 tabular-nums text-[#1b1a18]"
-                style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '10.5px' }}
+                style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '12px' }}
               >
-                {selectedBlocks.length > 1
-                  ? `${selectedBlocks.length} joined`
-                  : `${activeBlockIndex + 1}/${cleanBlocks.length}`}
+                {sentenceSelection
+                  ? 'Excerpt'
+                  : selectedBlocks.length > 1
+                    ? `${selectedBlocks.length} joined`
+                    : `${activeBlockIndex + 1}/${cleanBlocks.length}`}
               </span>
               <button
                 type="button"
@@ -910,16 +1003,30 @@ export function App() {
             <span className="hidden sm:inline h-3 w-px bg-[#d6cfc3] shrink-0" />
 
             <span
-              className="hidden sm:inline tabular-nums text-[#7a7367] shrink-0"
-              style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '10.5px' }}
+              className="hidden sm:inline tabular-nums text-[#635d53] shrink-0"
+              style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '12px' }}
             >
               {spec.label} · {spec.exportWidth}×{spec.exportHeight}
             </span>
           </div>
+
+          {textOverflow && (
+            <p
+              id="card-overflow-warning"
+              role="alert"
+              className="mt-2.5 max-w-md text-center px-3 py-1.5 rounded-md bg-[#fbf0ec] border border-[#e7c6bc] text-[#8f3822] text-[12px] leading-snug"
+            >
+              Text cannot fit at the minimum size for {spec.friendlyLabel} ({spec.label}). Select
+              fewer sentences or switch to a taller format.
+            </p>
+          )}
         </section>
 
         {/* Desktop right / Mobile order 2: Preset & Format Inspector */}
         <PresetInspector
+          essay={brandEssay}
+          postSelection={postSelection}
+          needsAuthorPrompt={attribution.needsAuthorPrompt}
           presets={PRESETS}
           activePresetId={activePresetId}
           onSelectPreset={handleSelectPreset}
@@ -956,6 +1063,9 @@ export function App() {
           isCopying={isCopying}
           copySuccess={copySuccess}
           onCopyImage={handleCopyImage}
+          canShareFiles={canShareFiles}
+          isSharing={isSharing}
+          onShareCard={handleShareCard}
           isListSelected={isListSelected}
           isPasteMode={essay.sourceType === 'paste'}
           pasteTitle={essay.title}
@@ -970,87 +1080,115 @@ export function App() {
       </main>
 
       {/* Fixed mobile bottom export bar */}
-      <div className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#f8f6f2]/95 backdrop-blur-sm border-t border-[#dfd9cf] px-3 py-2.5 flex items-center gap-1.5 w-full shadow-[0_-4px_16px_rgba(20,17,14,0.06)]">
-        {canCopyImage && (
+      <div className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#f8f6f2]/95 border-t border-[#dfd9cf] px-3 py-2 flex flex-col gap-1.5 w-full shadow-[0_-4px_16px_rgba(20,17,14,0.06)]">
+        {attribution.needsAuthorPrompt && (
+          <p
+            role="status"
+            className="text-[12px] text-[#5c4a1e] text-center leading-tight"
+          >
+            Add the author so readers know who wrote this
+          </p>
+        )}
+        <div className="flex items-center gap-1.5 w-full">
+          {canShareFiles && (
+            <button
+              id="mobile-share-card-btn"
+              type="button"
+              onClick={presetLocked ? handleOpenUnlock : handleShareCard}
+              disabled={anyExportBusy}
+              className="h-10 px-3 rounded-md bg-[#a34a32] text-[#f8f6f2] text-[12px] font-medium inline-flex items-center justify-center gap-1 disabled:opacity-60 shrink-0"
+            >
+              {presetLocked ? (
+                <Lock className="w-3.5 h-3.5" />
+              ) : isSharing ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Share2 className="w-3.5 h-3.5" />
+              )}
+              <span>Share</span>
+            </button>
+          )}
+          {canCopyImage && (
+            <button
+              type="button"
+              onClick={presetLocked ? handleOpenUnlock : handleCopyImage}
+              disabled={anyExportBusy}
+              className="h-10 px-2.5 rounded-md bg-white border border-[#cfc7b9] text-[#1b1a18] text-[12px] font-medium inline-flex items-center justify-center gap-1 disabled:opacity-50 shrink-0"
+            >
+              {presetLocked ? (
+                <>
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>Unlock</span>
+                </>
+              ) : isCopying ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : copySuccess ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-[#2c6e49]" />
+                  <span>Copied</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Copy</span>
+                </>
+              )}
+            </button>
+          )}
           <button
             type="button"
-            onClick={presetLocked ? handleOpenUnlock : handleCopyImage}
+            onClick={isStudio ? handleExportAllSizes : handleOpenUnlock}
             disabled={anyExportBusy}
+            aria-label="Export all 3 sizes as ZIP"
             className="h-10 px-2.5 rounded-md bg-white border border-[#cfc7b9] text-[#1b1a18] text-[12px] font-medium inline-flex items-center justify-center gap-1 disabled:opacity-50 shrink-0"
           >
-            {presetLocked ? (
-              <>
-                <Lock className="w-3.5 h-3.5" />
-                <span>Unlock</span>
-              </>
-            ) : isCopying ? (
+            {batchExportKind === 'all-sizes' && isBatchExporting ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : copySuccess ? (
-              <>
-                <Check className="w-3.5 h-3.5 text-[#2c6e49]" />
-                <span>Copied</span>
-              </>
             ) : (
               <>
-                <Copy className="w-3.5 h-3.5" />
-                <span>Copy</span>
+                {isStudio ? (
+                  <Archive className="w-3.5 h-3.5 text-[#a34a32]" />
+                ) : (
+                  <Lock className="w-3.5 h-3.5 text-[#a34a32]" />
+                )}
+                <span>3 sizes</span>
               </>
             )}
           </button>
-        )}
-        <button
-          type="button"
-          onClick={isStudio ? handleExportAllSizes : handleOpenUnlock}
-          disabled={anyExportBusy}
-          aria-label="Export all 3 sizes as ZIP"
-          className="h-10 px-2.5 rounded-md bg-white border border-[#cfc7b9] text-[#1b1a18] text-[12px] font-medium inline-flex items-center justify-center gap-1 disabled:opacity-50 shrink-0"
-        >
-          {batchExportKind === 'all-sizes' && isBatchExporting ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          ) : (
-            <>
-              {isStudio ? (
-                <Archive className="w-3.5 h-3.5 text-[#a34a32]" />
-              ) : (
-                <Lock className="w-3.5 h-3.5 text-[#a34a32]" />
-              )}
-              <span>3 sizes</span>
-            </>
-          )}
-        </button>
-        <button
-          type="button"
-          onClick={presetLocked ? handleOpenUnlock : handleExportPng}
-          disabled={anyExportBusy}
-          className="flex-1 h-10 rounded-md bg-[#1b1a18] text-[#f8f6f2] text-[13px] font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-60 min-w-0"
-        >
-          {presetLocked ? (
-            <>
-              <Lock className="w-4 h-4 shrink-0" />
-              <span className="truncate">Unlock to export</span>
-            </>
-          ) : isExporting ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-              <span className="truncate">Rendering…</span>
-            </>
-          ) : batchProgressLabel ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-              <span className="truncate">{batchProgressLabel}</span>
-            </>
-          ) : exportSuccess ? (
-            <>
-              <Check className="w-4 h-4 text-[#e9c44a] shrink-0" />
-              <span className="truncate">Saved PNG</span>
-            </>
-          ) : (
-            <>
-              <Download className="w-4 h-4 shrink-0" />
-              <span className="truncate">Export PNG</span>
-            </>
-          )}
-        </button>
+          <button
+            type="button"
+            onClick={presetLocked ? handleOpenUnlock : handleExportPng}
+            disabled={anyExportBusy}
+            className="flex-1 h-10 rounded-md bg-[#1b1a18] text-[#f8f6f2] text-[13px] font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-60 min-w-0"
+          >
+            {presetLocked ? (
+              <>
+                <Lock className="w-4 h-4 shrink-0" />
+                <span className="truncate">Unlock to export</span>
+              </>
+            ) : isExporting ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                <span className="truncate">Rendering…</span>
+              </>
+            ) : batchProgressLabel ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                <span className="truncate">{batchProgressLabel}</span>
+              </>
+            ) : exportSuccess ? (
+              <>
+                <Check className="w-4 h-4 text-[#e9c44a] shrink-0" />
+                <span className="truncate">Saved PNG</span>
+              </>
+            ) : (
+              <>
+                <Download className="w-4 h-4 shrink-0" />
+                <span className="truncate">Export PNG</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
       {/* Paste Writing modal */}
@@ -1087,8 +1225,8 @@ export function App() {
           <CardCanvas
             ref={exportRef}
             essay={brandEssay}
-            block={activeBlock}
-            joinedBlocks={selectedBlocks}
+            block={effectiveActiveBlock}
+            joinedBlocks={effectiveBlocks}
             preset={activePreset}
             ratio={ratio}
             highlights={highlights}

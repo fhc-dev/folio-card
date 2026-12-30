@@ -49,25 +49,48 @@ export function getAutoFitBounds(
   isList: boolean
 ): { max: number; min: number; step: number } {
   const isWide = ratio === '16:9';
+  const isLinkPreview = ratio === '1.91:1';
+  const isStory = ratio === '9:16';
+
   if (isList) {
     return {
-      max: isWide ? 54 : ratio === '4:5' ? 60 : 56,
+      max: isLinkPreview ? 48 : isWide ? 54 : isStory ? 68 : ratio === '4:5' ? 60 : 56,
       min: 20,
       step: 2,
     };
   }
   switch (presetKind) {
     case 'paper':
-      return { max: isWide ? 124 : ratio === '4:5' ? 116 : 108, min: 24, step: isWide ? 1 : 2 };
+      return {
+        max: isLinkPreview ? 114 : isWide ? 124 : isStory ? 132 : ratio === '4:5' ? 116 : 108,
+        min: 24,
+        step: isWide || isLinkPreview ? 1 : 2,
+      };
     case 'book':
-      return { max: isWide ? 136 : ratio === '4:5' ? 168 : 156, min: 23, step: isWide ? 1 : 2 };
+      return {
+        max: isLinkPreview ? 122 : isWide ? 136 : isStory ? 184 : ratio === '4:5' ? 168 : 156,
+        min: 23,
+        step: isWide || isLinkPreview ? 1 : 2,
+      };
     case 'dark':
-      return { max: isWide ? 118 : ratio === '4:5' ? 104 : 96, min: 23, step: isWide ? 1 : 2 };
+      return {
+        max: isLinkPreview ? 108 : isWide ? 118 : isStory ? 118 : ratio === '4:5' ? 104 : 96,
+        min: 23,
+        step: isWide || isLinkPreview ? 1 : 2,
+      };
     case 'photo':
-      return { max: isWide ? 96 : ratio === '4:5' ? 80 : 74, min: 22, step: isWide ? 1 : 2 };
+      return {
+        max: isLinkPreview ? 88 : isWide ? 96 : isStory ? 92 : ratio === '4:5' ? 80 : 74,
+        min: 22,
+        step: isWide || isLinkPreview ? 1 : 2,
+      };
     case 'list':
     default:
-      return { max: isWide ? 96 : ratio === '4:5' ? 86 : 80, min: 22, step: isWide ? 1 : 2 };
+      return {
+        max: isLinkPreview ? 88 : isWide ? 96 : isStory ? 96 : ratio === '4:5' ? 86 : 80,
+        min: 22,
+        step: isWide || isLinkPreview ? 1 : 2,
+      };
   }
 }
 
@@ -108,8 +131,8 @@ export function computeQuoteFontSize(
   ratio: AspectRatio,
   style: 'serif' | 'sans' | 'photo'
 ): number {
-  const isWide = ratio === '16:9';
-  const isTall = ratio === '4:5';
+  const isWide = ratio === '16:9' || ratio === '1.91:1';
+  const isTall = ratio === '4:5' || ratio === '9:16';
 
   let base: number;
   if (textLength <= 75) base = 86;
@@ -120,8 +143,10 @@ export function computeQuoteFontSize(
   else if (textLength <= 650) base = 34;
   else base = 28;
 
-  if (isWide) base *= 0.88;
-  if (isTall) base *= 1.06;
+  if (ratio === '1.91:1') base *= 0.84;
+  else if (isWide) base *= 0.88;
+  if (ratio === '9:16') base *= 1.14;
+  else if (isTall) base *= 1.06;
   if (style === 'sans') base *= 0.92;
   if (style === 'photo') base *= 0.82;
 
@@ -133,7 +158,7 @@ export function computeListFontSize(
   totalChars: number,
   ratio: AspectRatio
 ): number {
-  const isWide = ratio === '16:9';
+  const isWide = ratio === '16:9' || ratio === '1.91:1';
   const density = totalChars / Math.max(1, itemCount);
   let base = 42;
   if (itemCount <= 3 && density < 75) base = 48;
@@ -141,9 +166,11 @@ export function computeListFontSize(
   else if (itemCount <= 5 && density < 95) base = 36;
   else base = 30;
 
-  if (isWide) base *= 0.86;
-  if (ratio === '4:5') base *= 1.08;
-  return Math.round(Math.max(22, Math.min(54, base)));
+  if (ratio === '1.91:1') base *= 0.8;
+  else if (isWide) base *= 0.86;
+  if (ratio === '9:16') base *= 1.14;
+  else if (ratio === '4:5') base *= 1.08;
+  return Math.round(Math.max(22, Math.min(58, base)));
 }
 
 /** Formats ISO date strings into editorial print date (e.g., "Nov 2026"). */

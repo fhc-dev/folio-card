@@ -1,4 +1,5 @@
 import React, { forwardRef, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { resolveAttribution } from '../lib/attribution';
 import { toCorsSafeImageUrl } from '../lib/exportPng';
 import {
   computeListFontSize,
@@ -34,6 +35,8 @@ interface CardCanvasProps {
   showDate: boolean;
   useSourceAccent: boolean;
   onToggleWord: (wordKey: string) => void;
+  /** Called when text still exceeds the slot at minimum auto-fit font size. */
+  onOverflowChange?: (overflowing: boolean) => void;
   /** CSS display scale calculated by the studio stage container. */
   scale?: number;
   /** If true, hides interactive affordances (used for clean export cloning). */
@@ -95,14 +98,17 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
       showDate,
       useSourceAccent,
       onToggleWord,
+      onOverflowChange,
       scale = 1,
       exportMode = false,
     },
     ref
   ) => {
     const spec = RATIO_SPECS[ratio];
-    const isWide = ratio === '16:9';
-    const isTall = ratio === '4:5';
+    const isWide = ratio === '16:9' || ratio === '1.91:1';
+    const isLinkPreview = ratio === '1.91:1';
+    const isTall = ratio === '4:5' || ratio === '9:16';
+    const isStory = ratio === '9:16';
     const isDark = preset.surface === 'dark' || preset.surface === 'photo';
     const formattedDate = showDate ? formatEditorialDate(essay.publishedAt) : null;
 
@@ -167,11 +173,19 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
 
     const leadSegment = segments[0];
     const displayQuoteChar = !isList && !isCode ? leadSegment?.quoteChar : null;
-    const publicationLabel = essay.publication?.trim() || '';
-    const authorLine = essay.author?.trim() || '';
-    const handleLine = essay.authorHandle?.trim() || '';
+
+    // Guaranteed source attribution: author + publication/domain, falling back to domain when author is blank
+    const attribution = useMemo(() => resolveAttribution(essay), [essay]);
+    const authorLine = attribution.primaryLine;
+    const handleLine = attribution.secondaryLine;
+    // Avoid showing the same domain string twice when both author and publication are empty
+    const publicationLabel =
+      attribution.sourceLabel &&
+      (attribution.author || attribution.publication || attribution.sourceLabel !== attribution.primaryLine)
+        ? attribution.sourceLabel
+        : '';
     const showHeading = showTitle && Boolean(essay.title?.trim());
-    const showAuthorLine = showAuthor && (Boolean(authorLine) || Boolean(handleLine));
+    const showAuthorLine = showAuthor && Boolean(authorLine);
     const titleFontSize = (base: number) => {
       const len = essay.title?.length ?? 0;
       if (len > 82) return Math.max(12, base - 2.5);
@@ -180,8 +194,8 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
     };
 
     // Canonical paddings tuned to give the hero text maximum presence without edge crowding
-    const padX = isWide ? 72 : isTall ? 78 : 76;
-    const padY = isWide ? 50 : isTall ? 72 : 64;
+    const padX = isWide ? 72 : isStory ? 84 : isTall ? 78 : 76;
+    const padY = isLinkPreview ? 40 : isWide ? 50 : isStory ? 112 : isTall ? 72 : 64;
 
     const presetKind =
       preset.id === 'book-excerpt'
@@ -254,6 +268,7 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
       const targetMaxH = availableH * 0.94;
 
       let chosen = min;
+      let didFit = false;
       // Step down from max -> min using exact DOM reflow (height + width guard)
       for (let size = max; size >= min; size -= step) {
         const lh = isCode ? 1.45 : getDisplayLineHeight(size, leadingKind);
@@ -262,6 +277,7 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
         content.style.setProperty('--folio-fs', `${size}px`);
         if (content.scrollHeight <= targetMaxH && content.scrollWidth <= availableW + 2) {
           chosen = size;
+          didFit = true;
           break;
         }
       }
@@ -270,7 +286,8 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
       content.style.lineHeight = String(isCode ? 1.45 : getDisplayLineHeight(chosen, leadingKind));
       content.style.setProperty('--folio-fs', `${chosen}px`);
       setFittedSize(chosen);
-    }, [contentSignature, isCode, isList, leadingKind, presetKind, ratio]);
+      onOverflowChange?.(!didFit);
+    }, [contentSignature, isCode, isList, leadingKind, onOverflowChange, presetKind, ratio]);
 
     const fontSize = fittedSize;
     const lineHeight = isCode ? 1.45 : getDisplayLineHeight(fontSize, leadingKind);
@@ -626,9 +643,9 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
     );
 
     const renderBookExcerpt = () => {
-      const outerPad = isWide ? 24 : 44;
-      const innerPadX = isWide ? 40 : isTall ? 72 : 70;
-      const innerPadY = isWide ? 24 : 54;
+      const outerPad = isLinkPreview ? 20 : isWide ? 24 : isStory ? 56 : 44;
+      const innerPadX = isWide ? 40 : isStory ? 76 : isTall ? 72 : 70;
+      const innerPadY = isLinkPreview ? 18 : isWide ? 24 : isStory ? 84 : 54;
       const hasBookHeader = showHeading || Boolean(publicationLabel);
       const hasBookFooter = showAuthorLine || Boolean(formattedDate) || Boolean(publicationLabel);
 
@@ -1052,7 +1069,15 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
               display: 'flex',
               flexDirection: 'column',
               justifyContent: 'space-between',
-              padding: isWide ? '44px 52px' : isTall ? '46px 64px 52px' : '38px 60px 44px',
+              padding: isLinkPreview
+                ? '36px 48px'
+                : isWide
+                  ? '44px 52px'
+                  : isStory
+                    ? '64px 72px 84px'
+                    : isTall
+                      ? '46px 64px 52px'
+                      : '38px 60px 44px',
               boxSizing: 'border-box',
               minWidth: 0,
               minHeight: 0,
@@ -1237,7 +1262,7 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
             justifyContent: 'space-between',
             width: '100%',
             height: '100%',
-            padding: `${isWide ? 30 : 62}px ${isWide ? 44 : padX}px`,
+            padding: `${isLinkPreview ? 24 : isWide ? 30 : isStory ? 96 : 62}px ${isWide ? 44 : padX}px`,
             boxSizing: 'border-box',
           }}
         >
@@ -1270,7 +1295,7 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
                   style={{
                     margin: `${isWide ? 8 : 18}px 0 0`,
                     fontFamily: preset.headlineFont,
-                    fontSize: isWide ? 34 : isTall ? 52 : 46,
+                    fontSize: isLinkPreview ? 30 : isWide ? 34 : isStory ? 56 : isTall ? 52 : 46,
                     fontWeight: 400,
                     lineHeight: 1.06,
                     letterSpacing: '-0.024em',
@@ -1353,9 +1378,12 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
                   {showAuthorLine ? (
                     <>
                       <strong style={{ color: preset.textColor, fontWeight: 600 }}>
-                        {authorLine || handleLine}
+                        {authorLine}
                       </strong>
-                      {authorLine && handleLine ? ` · ${handleLine}` : ''}
+                      {handleLine ? ` · ${handleLine}` : ''}
+                      {publicationLabel && publicationLabel !== authorLine
+                        ? ` · ${publicationLabel}`
+                        : ''}
                     </>
                   ) : (
                     publicationLabel

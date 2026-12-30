@@ -37,7 +37,7 @@ export const VALID_PRESET_IDS: readonly PresetId[] = [
   'list-framework',
 ];
 
-export const VALID_RATIOS: readonly AspectRatio[] = ['1:1', '16:9', '4:5'];
+export const VALID_RATIOS: readonly AspectRatio[] = ['1:1', '4:5', '16:9', '1.91:1', '9:16'];
 
 export const VALID_HIGHLIGHT_IDS: readonly HighlightColorId[] = [
   'ochre',

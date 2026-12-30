@@ -1,4 +1,4 @@
-export type AspectRatio = '1:1' | '16:9' | '4:5';
+export type AspectRatio = '1:1' | '4:5' | '16:9' | '1.91:1' | '9:16';
 
 export type PresetId =
   | 'editorial-paper'
@@ -101,6 +101,7 @@ export interface WordHighlightMap {
 export interface RatioSpec {
   id: AspectRatio;
   label: string;
+  friendlyLabel: string;
   platform: string;
   width: number;
   height: number;
@@ -108,32 +109,57 @@ export interface RatioSpec {
   exportHeight: number;
 }
 
+export const RATIO_ORDER: readonly AspectRatio[] = ['1:1', '4:5', '16:9', '1.91:1', '9:16'];
+
 export const RATIO_SPECS: Record<AspectRatio, RatioSpec> = {
   '1:1': {
     id: '1:1',
     label: '1:1',
-    platform: 'Substack Notes · IG',
+    friendlyLabel: 'Square',
+    platform: '',
     width: 1080,
     height: 1080,
     exportWidth: 2160,
     exportHeight: 2160,
   },
+  '4:5': {
+    id: '4:5',
+    label: '4:5',
+    friendlyLabel: 'Portrait',
+    platform: 'Instagram, LinkedIn',
+    width: 1080,
+    height: 1350,
+    exportWidth: 2160,
+    exportHeight: 2700,
+  },
   '16:9': {
     id: '16:9',
     label: '16:9',
-    platform: 'X (Twitter)',
+    friendlyLabel: 'Wide',
+    platform: 'X',
     width: 1200,
     height: 675,
     exportWidth: 2400,
     exportHeight: 1350,
   },
-  '4:5': {
-    id: '4:5',
-    label: '4:5',
-    platform: 'LinkedIn · Threads',
+  '1.91:1': {
+    id: '1.91:1',
+    label: '1.91:1',
+    friendlyLabel: 'Link preview',
+    platform: 'Substack/blog cover',
+    width: 1200,
+    height: 630,
+    exportWidth: 2400,
+    exportHeight: 1260,
+  },
+  '9:16': {
+    id: '9:16',
+    label: '9:16',
+    friendlyLabel: 'Story',
+    platform: '',
     width: 1080,
-    height: 1350,
+    height: 1920,
     exportWidth: 2160,
-    exportHeight: 2700,
+    exportHeight: 3840,
   },
 };

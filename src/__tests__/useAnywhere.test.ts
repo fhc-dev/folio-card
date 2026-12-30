@@ -1,0 +1,276 @@
+import { describe, expect, it } from 'vitest';
+import {
+  extractSourceDomain,
+  getPublicSourceUrl,
+  resolveAttribution,
+} from '../lib/attribution';
+import {
+  ALT_TEXT_MAX_CHARS,
+  buildAltText,
+  buildPostText,
+  buildShareIntentUrl,
+  countPostChars,
+  PLATFORM_LIMITS,
+} from '../lib/postText';
+import {
+  applySentenceSelectionToBlocks,
+  isSentenceSelected,
+  sliceSentenceRange,
+  splitSentences,
+} from '../lib/sentences';
+import { validatePreferences, VALID_RATIOS } from '../lib/studioStorage';
+import { getAutoFitBounds } from '../lib/typography';
+import { RATIO_SPECS, type EssayBlock, type ImportedEssay } from '../types/folio';
+
+describe('sentence splitter & exact range selection', () => {
+  it('handles English abbreviations, initials, decimals, ellipses, and closing quotes', () => {
+    const sample =
+      '  Dr. Steven M. Smith measured pi as 3.14 (e.g. for circles in the U.S.) at 9:30 a.m. “Wait... really?” she asked!   Then he smiled… And walked out. ';
+    const sentences = splitSentences(sample);
+    expect(sentences.map((s) => s.text)).toEqual([
+      'Dr. Steven M. Smith measured pi as 3.14 (e.g. for circles in the U.S.) at 9:30 a.m.',
+      '“Wait... really?” she asked!',
+      'Then he smiled…',
+      'And walked out.',
+    ]);
+
+    // Joined range must equal the exact original substring byte-for-byte
+    const sliced = sliceSentenceRange(sample, sentences, 0, 1);
+    expect(sliced).toBe(sample.slice(sentences[0].start, sentences[1].end));
+    expect(sample.includes(sliced)).toBe(true);
+  });
+
+  it('keeps decimal numbers and versions intact inside sentences', () => {
+    const text = 'Version 2.0 shipped for $19.99. Users loved the speed!';
+    const sentences = splitSentences(text);
+    expect(sentences.map((s) => s.text)).toEqual([
+      'Version 2.0 shipped for $19.99.',
+      'Users loved the speed!',
+    ]);
+  });
+
+  it('splits Korean sentence endings and mixed Korean/English prose accurately', () => {
+    const text = '이것은 3.14입니다. Dr. Kim은 정말 친절해요! 내일 다시 만날까요? 네, 좋아요.';
+    const sentences = splitSentences(text);
+    expect(sentences.map((s) => s.text)).toEqual([
+      '이것은 3.14입니다.',
+      'Dr. Kim은 정말 친절해요!',
+      '내일 다시 만날까요?',
+      '네, 좋아요.',
+    ]);
+
+    const range = sliceSentenceRange(text, sentences, 1, 2);
+    expect(range).toBe('Dr. Kim은 정말 친절해요! 내일 다시 만날까요?');
+    expect(text.includes(range)).toBe(true);
+  });
+
+  it('supports cross-block sentence selection and preserves whole blocks when null', () => {
+    const blocks: EssayBlock[] = [
+      { id: 'b1', type: 'paragraph', text: 'First sentence. Second sentence.' },
+      { id: 'b2', type: 'paragraph', text: 'Third sentence. Fourth sentence.' },
+    ];
+
+    expect(applySentenceSelectionToBlocks(blocks, null)).toEqual(blocks);
+
+    const selection = {
+      startBlockId: 'b1',
+      startIndex: 1,
+      endBlockId: 'b2',
+      endIndex: 0,
+    };
+    const sliced = applySentenceSelectionToBlocks(blocks, selection);
+    expect(sliced.map((b) => ({ id: b.id, text: b.text }))).toEqual([
+      { id: 'b1', text: 'Second sentence.' },
+      { id: 'b2', text: 'Third sentence.' },
+    ]);
+
+    expect(isSentenceSelected(blocks, selection, 'b1', 0)).toBe(false);
+    expect(isSentenceSelected(blocks, selection, 'b1', 1)).toBe(true);
+    expect(isSentenceSelected(blocks, selection, 'b2', 0)).toBe(true);
+    expect(isSentenceSelected(blocks, selection, 'b2', 1)).toBe(false);
+  });
+});
+
+describe('new export ratios & preference migration', () => {
+  it('defines 1.91:1 Link preview and 9:16 Story in RATIO_SPECS and VALID_RATIOS', () => {
+    expect(VALID_RATIOS).toEqual(['1:1', '4:5', '16:9', '1.91:1', '9:16']);
+    expect(RATIO_SPECS['1.91:1']).toMatchObject({
+      friendlyLabel: 'Link preview',
+      platform: 'Substack/blog cover',
+      width: 1200,
+      height: 630,
+      exportWidth: 2400,
+      exportHeight: 1260,
+    });
+    expect(RATIO_SPECS['9:16']).toMatchObject({
+      friendlyLabel: 'Story',
+      width: 1080,
+      height: 1920,
+      exportWidth: 2160,
+      exportHeight: 3840,
+    });
+  });
+
+  it('migrates old saved ratio preferences and accepts new ones', () => {
+    for (const oldRatio of ['1:1', '4:5', '16:9'] as const) {
+      expect(validatePreferences({ ratio: oldRatio, presetId: 'editorial-paper' })).toEqual({
+        ratio: oldRatio,
+        presetId: 'editorial-paper',
+      });
+    }
+    expect(validatePreferences({ ratio: '1.91:1' })).toEqual({ ratio: '1.91:1' });
+    expect(validatePreferences({ ratio: '9:16' })).toEqual({ ratio: '9:16' });
+    expect(validatePreferences({ ratio: '3:2' })).toEqual({});
+  });
+
+  it('provides sane auto-fit bounds across all 5 ratios', () => {
+    for (const ratio of VALID_RATIOS) {
+      for (const kind of ['paper', 'book', 'dark', 'photo', 'list'] as const) {
+        const bounds = getAutoFitBounds(ratio, kind, false);
+        expect(bounds.max).toBeGreaterThan(bounds.min);
+        expect(bounds.min).toBeGreaterThanOrEqual(20);
+      }
+    }
+  });
+});
+
+describe('buildPostText & buildAltText', () => {
+  const longUrl =
+    'https://www.very-long-publication-example.substack.com/p/an-extremely-long-article-slug-that-exceeds-normal-limits-by-a-wide-margin?utm_source=substack&utm_medium=email';
+
+  const baseEssay: ImportedEssay = {
+    sourceUrl: longUrl,
+    sourceType: 'substack-post',
+    title: 'Notes on Building Slow Software',
+    publication: 'Commonplace Dispatch',
+    author: 'Hannah Lindqvist',
+    authorHandle: '@hlindqvist',
+    blocks: [],
+  };
+
+  it('enforces X 280-char limit counting URLs as 23 chars with long quotes and URLs', () => {
+    const longQuote =
+      'Calm software respects a reader’s attention. ' +
+      'It avoids loud growth badges, pulsing pills, and decorative gradients that shout louder than the sentence inside the frame. '.repeat(
+        4
+      );
+    const post = buildPostText(baseEssay, { text: longQuote }, 'x');
+    expect(countPostChars(post, 'x')).toBeLessThanOrEqual(PLATFORM_LIMITS.x);
+    expect(post).toContain('— Hannah Lindqvist (@hlindqvist)');
+    expect(post).toContain(longUrl);
+    expect(post).toContain('…');
+    // The kept prefix must match the exact start of the original quote
+    const quotedMatch = post.match(/^“([\s\S]+?)…”/);
+    expect(quotedMatch).not.toBeNull();
+    expect(longQuote.startsWith(quotedMatch![1])).toBe(true);
+  });
+
+  it('handles missing handle, no-URL pasted essays, and Korean quotes', () => {
+    const noHandle = buildPostText(
+      { ...baseEssay, authorHandle: undefined },
+      { text: 'Short line.' },
+      'x'
+    );
+    expect(noHandle).toContain('— Hannah Lindqvist\n');
+    expect(noHandle).not.toContain('(@');
+
+    const handleNoAt = buildPostText(
+      { ...baseEssay, authorHandle: 'hlindqvist' },
+      { text: 'Short line.' },
+      'x'
+    );
+    expect(handleNoAt).toContain('— Hannah Lindqvist (@hlindqvist)');
+
+    const noUrl = buildPostText(
+      { ...baseEssay, sourceUrl: 'pasted://local' },
+      { text: '좋은 문장은 조용히 오래 남습니다.' },
+      'x'
+    );
+    expect(noUrl).not.toContain('pasted://');
+    expect(noUrl).toContain('“좋은 문장은 조용히 오래 남습니다.”');
+
+    const longKorean =
+      '좋은 글은 독자의 시간을 아끼는 데서 시작합니다. 문장을 억지로 늘이지 않고, 필요한 말만 정확한 자리에 두는 일이 생각보다 훨씬 어렵습니다. '.repeat(
+        8
+      );
+    const threadsKorean = buildPostText(
+      { ...baseEssay, sourceUrl: 'https://example.kr/post' },
+      { text: longKorean },
+      'threads'
+    );
+    expect(countPostChars(threadsKorean, 'threads')).toBeLessThanOrEqual(PLATFORM_LIMITS.threads);
+    expect(threadsKorean).toContain('https://example.kr/post');
+    expect(threadsKorean).toContain('…');
+  });
+
+  it('preserves exact quote in buildAltText and enforces 1000-char cap', () => {
+    const quote = 'Constraints do not flatten voice; they give ordinary sentences a frame sturdy enough to travel.';
+    const alt = buildAltText(baseEssay, { text: quote });
+    expect(alt).toBe(
+      `Quote card: "${quote}" — Hannah Lindqvist, Notes on Building Slow Software, Commonplace Dispatch`
+    );
+
+    const hugeQuote = 'Every sentence deserves room to breathe on warm paper. '.repeat(30);
+    const capped = buildAltText(baseEssay, { text: hugeQuote });
+    expect(Array.from(capped).length).toBeLessThanOrEqual(ALT_TEXT_MAX_CHARS);
+    expect(capped).toContain('Hannah Lindqvist');
+    expect(capped).toContain('Commonplace Dispatch');
+    expect(capped).toContain('…');
+  });
+
+  it('builds public share-intent URLs cleanly', () => {
+    expect(buildShareIntentUrl('x', 'Hello world')).toBe(
+      'https://x.com/intent/post?text=Hello%20world'
+    );
+    expect(buildShareIntentUrl('threads', 'Hello world')).toBe(
+      'https://www.threads.net/intent/post?text=Hello%20world'
+    );
+    expect(
+      buildShareIntentUrl('linkedin', 'ignored', 'https://www.example.com/essay')
+    ).toBe(
+      'https://www.linkedin.com/sharing/share-offsite/?url=https%3A%2F%2Fwww.example.com%2Fessay'
+    );
+  });
+});
+
+describe('source attribution guarantee & fallback logic', () => {
+  it('strips www. from http/https domains and ignores non-web URLs', () => {
+    expect(extractSourceDomain('https://www.noahpinion.blog/p/test')).toBe('noahpinion.blog');
+    expect(extractSourceDomain('http://example.com/article')).toBe('example.com');
+    expect(extractSourceDomain('pasted://local')).toBeNull();
+    expect(extractSourceDomain('')).toBeNull();
+    expect(getPublicSourceUrl('https://www.example.com/post')).toBe('https://www.example.com/post');
+    expect(getPublicSourceUrl('pasted://local')).toBeNull();
+  });
+
+  it('shows author + publication/domain, falls back to domain, or prompts when both are empty', () => {
+    const full = resolveAttribution({
+      author: 'Hannah Lindqvist',
+      authorHandle: '@hlindqvist',
+      publication: 'Commonplace Dispatch',
+      sourceUrl: 'https://www.commonplace.example/p/slow',
+    });
+    expect(full.primaryLine).toBe('Hannah Lindqvist');
+    expect(full.secondaryLine).toBe('@hlindqvist');
+    expect(full.sourceLabel).toBe('Commonplace Dispatch');
+    expect(full.needsAuthorPrompt).toBe(false);
+
+    const noAuthorWithUrl = resolveAttribution({
+      author: '',
+      publication: '',
+      sourceUrl: 'https://www.example.org/notes/1',
+    });
+    expect(noAuthorWithUrl.primaryLine).toBe('example.org');
+    expect(noAuthorWithUrl.sourceLabel).toBe('example.org');
+    expect(noAuthorWithUrl.needsAuthorPrompt).toBe(false);
+
+    const pastedEmpty = resolveAttribution({
+      author: '',
+      publication: '',
+      sourceUrl: 'pasted://local',
+    });
+    expect(pastedEmpty.primaryLine).toBe('');
+    expect(pastedEmpty.sourceLabel).toBe('');
+    expect(pastedEmpty.needsAuthorPrompt).toBe(true);
+  });
+});
