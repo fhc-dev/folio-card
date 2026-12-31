@@ -16,8 +16,14 @@ import {
 } from 'lucide-react';
 import { CARD_SET_MAX } from '../lib/batchExport';
 import {
+  POST_GESTURE_CLICK_SUPPRESS_MS,
+  consumeSuppressedPostGestureClick,
+  evaluateSentenceDragMove,
+  finishSentencePointerGesture,
   isSentenceSelected,
   splitSentences,
+  startSentencePointerGesture,
+  type SentencePointerGesture,
   type SentenceSelection,
 } from '../lib/sentences';
 import type { BlockType, EssayBlock, ImportedEssay, PresetId } from '../types/folio';
@@ -71,7 +77,8 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
   const [showFiltered, setShowFiltered] = useState(false);
   const [sentencePickerOpen, setSentencePickerOpen] = useState(false);
   const anchorRef = useRef<{ blockId: string; sentIdx: number } | null>(null);
-  const isDraggingRef = useRef(false);
+  const pointerGestureRef = useRef<SentencePointerGesture | null>(null);
+  const suppressClickUntilRef = useRef<number | null>(null);
   const sentenceButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const inlineSentenceRefs = useRef<Map<string, HTMLSpanElement>>(new Map());
 
@@ -119,14 +126,6 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
 
   const isOverCap = orderedSetIds.length > CARD_SET_MAX;
   const exportableCount = Math.min(orderedSetIds.length, CARD_SET_MAX);
-
-  useEffect(() => {
-    const handlePointerUp = () => {
-      isDraggingRef.current = false;
-    };
-    window.addEventListener('pointerup', handlePointerUp);
-    return () => window.removeEventListener('pointerup', handlePointerUp);
-  }, []);
 
   const selectedProseBlocks = useMemo(() => {
     return selectedBlockIds
@@ -185,6 +184,167 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
       endBlockId: blockId,
       endIndex: sentIdx,
     });
+  };
+
+  const latestRef = useRef({
+    essayBlocks: essay.blocks,
+    selectedBlockIds,
+    isBatchExporting,
+    onSelectBlock,
+    selectSingleSentence,
+    extendSentenceSelection,
+  });
+  latestRef.current = {
+    essayBlocks: essay.blocks,
+    selectedBlockIds,
+    isBatchExporting,
+    onSelectBlock,
+    selectSingleSentence,
+    extendSentenceSelection,
+  };
+
+  const applyDragTarget = (
+    pointerId: number | undefined,
+    clientX: number,
+    clientY: number,
+    targetBlockId: string,
+    targetSentIdx: number
+  ) => {
+    const gesture = pointerGestureRef.current;
+    if (!gesture || latestRef.current.isBatchExporting) return;
+    if (gesture.source === 'inline') {
+      const allowed = gesture.isSelectedAtDown
+        ? latestRef.current.selectedBlockIds.includes(targetBlockId)
+        : targetBlockId === gesture.blockId;
+      if (!allowed) return;
+    }
+
+    const evaluated = evaluateSentenceDragMove(gesture, {
+      pointerId,
+      clientX,
+      clientY,
+      targetBlockId,
+      targetSentIdx,
+    });
+    if (!evaluated) return;
+    pointerGestureRef.current = evaluated.gesture;
+
+    if (evaluated.selectAnchorFirst) {
+      if (!gesture.isSelectedAtDown) {
+        const anchorBlock = latestRef.current.essayBlocks.find((b) => b.id === gesture.blockId);
+        if (anchorBlock) latestRef.current.onSelectBlock(anchorBlock);
+      }
+      latestRef.current.selectSingleSentence(gesture.blockId, gesture.sentIdx);
+    }
+    if (evaluated.action === 'start-and-extend' || evaluated.action === 'extend') {
+      latestRef.current.extendSentenceSelection(targetBlockId, targetSentIdx);
+    }
+  };
+
+  useEffect(() => {
+    const parseSentenceKey = (attrValue: string | null): { blockId: string; sentIdx: number } | null => {
+      if (!attrValue) return null;
+      const sep = attrValue.lastIndexOf('::');
+      if (sep <= 0) return null;
+      const blockId = attrValue.slice(0, sep);
+      const sentIdx = Number.parseInt(attrValue.slice(sep + 2), 10);
+      if (!Number.isFinite(sentIdx)) return null;
+      return { blockId, sentIdx };
+    };
+
+    const handlePointerMove = (e: PointerEvent) => {
+      const gesture = pointerGestureRef.current;
+      if (!gesture || e.pointerId !== gesture.pointerId) return;
+      const el = document.elementFromPoint(e.clientX, e.clientY);
+      const attrName =
+        gesture.source === 'inline' ? 'data-inline-sentence-key' : 'data-sentence-key';
+      const hit = el?.closest?.(`[${attrName}]`);
+      const parsed = parseSentenceKey(hit?.getAttribute(attrName) ?? null);
+      if (!parsed) return;
+      applyDragTarget(e.pointerId, e.clientX, e.clientY, parsed.blockId, parsed.sentIdx);
+    };
+
+    const handlePointerUp = (e: PointerEvent) => {
+      const gesture = pointerGestureRef.current;
+      if (!gesture || e.pointerId !== gesture.pointerId) return;
+      pointerGestureRef.current = null;
+      if (latestRef.current.isBatchExporting) return;
+
+      const result = finishSentencePointerGesture(gesture, e.shiftKey);
+      if (result.suppressClick) {
+        suppressClickUntilRef.current = performance.now() + POST_GESTURE_CLICK_SUPPRESS_MS;
+      }
+      if (result.action === 'select-block-and-sentence') {
+        const block = latestRef.current.essayBlocks.find((b) => b.id === result.blockId);
+        if (block) {
+          latestRef.current.onSelectBlock(block);
+          latestRef.current.selectSingleSentence(result.blockId, result.sentIdx);
+        }
+      } else if (result.action === 'extend') {
+        latestRef.current.extendSentenceSelection(result.blockId, result.sentIdx);
+      } else if (result.action === 'select-single') {
+        latestRef.current.selectSingleSentence(result.blockId, result.sentIdx);
+      }
+    };
+
+    const handlePointerCancel = (e: PointerEvent) => {
+      const gesture = pointerGestureRef.current;
+      if (!gesture || e.pointerId !== gesture.pointerId) return;
+      pointerGestureRef.current = null;
+    };
+
+    const handleClickCapture = (e: MouseEvent) => {
+      const checked = consumeSuppressedPostGestureClick(
+        suppressClickUntilRef.current,
+        performance.now()
+      );
+      suppressClickUntilRef.current = checked.nextSuppressUntilMs;
+      if (checked.suppress) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerCancel);
+    window.addEventListener('click', handleClickCapture, true);
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerCancel);
+      window.removeEventListener('click', handleClickCapture, true);
+    };
+  }, []);
+
+  const beginSentencePointerGesture = (
+    e: React.PointerEvent<HTMLElement>,
+    blockId: string,
+    sentIdx: number,
+    isSelectedAtDown: boolean,
+    source: 'inline' | 'list'
+  ) => {
+    if (e.button !== 0 || isBatchExporting) return;
+    e.stopPropagation();
+    suppressClickUntilRef.current = null;
+    pointerGestureRef.current = startSentencePointerGesture({
+      pointerId: e.pointerId,
+      blockId,
+      sentIdx,
+      isSelectedAtDown,
+      clientX: e.clientX,
+      clientY: e.clientY,
+      shiftKey: e.shiftKey,
+      source,
+    });
+  };
+
+  const handleSentencePointerEnter = (
+    e: React.PointerEvent<HTMLElement>,
+    blockId: string,
+    sentIdx: number
+  ) => {
+    applyDragTarget(e.pointerId, e.clientX, e.clientY, blockId, sentIdx);
   };
 
   const handleSentenceKeyDown = (
@@ -403,23 +563,10 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
                   tabIndex={isBatchExporting ? -1 : 0}
                   data-inline-sentence-key={key}
                   aria-pressed={sentSelected}
-                  onPointerDown={(e) => {
-                    if (e.button !== 0 || isBatchExporting) return;
-                    e.stopPropagation();
-                    isDraggingRef.current = true;
-                    if (!isSelected) {
-                      onSelectBlock(block);
-                      selectSingleSentence(block.id, s.index);
-                    } else if (e.shiftKey) {
-                      extendSentenceSelection(block.id, s.index);
-                    } else {
-                      selectSingleSentence(block.id, s.index);
-                    }
-                  }}
-                  onPointerEnter={() => {
-                    if (!isDraggingRef.current || isBatchExporting || !isSelected) return;
-                    extendSentenceSelection(block.id, s.index);
-                  }}
+                  onPointerDown={(e) =>
+                    beginSentencePointerGesture(e, block.id, s.index, isSelected, 'inline')
+                  }
+                  onPointerEnter={(e) => handleSentencePointerEnter(e, block.id, s.index)}
                   onKeyDown={(e) => handleInlineSentenceKeyDown(e, s.index)}
                   className={`rounded-[2px] px-[1px] -mx-[1px] transition-colors select-none cursor-pointer focus-visible:outline-2 focus-visible:outline-[#a34a32] focus-visible:outline-offset-1 ${
                     sentSelected
@@ -771,11 +918,11 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
               <button
                 type="button"
                 id="toggle-sentence-picker-btn"
-                aria-expanded={sentencePickerOpen || selectedSentenceCount > 0}
+                aria-expanded={sentencePickerOpen}
                 onClick={() => setSentencePickerOpen((v) => !v)}
                 className="inline-flex items-center gap-1 text-[12px] font-medium text-[#1b1a18] hover:text-[#a34a32] transition-colors cursor-pointer"
               >
-                {sentencePickerOpen || selectedSentenceCount > 0 ? (
+                {sentencePickerOpen ? (
                   <ChevronDown className="w-3.5 h-3.5" />
                 ) : (
                   <ChevronRight className="w-3.5 h-3.5" />
@@ -801,7 +948,7 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
               )}
             </div>
 
-            {(sentencePickerOpen || selectedSentenceCount > 0) && (
+            {sentencePickerOpen && (
               <div className="mt-2 space-y-1">
                 <p className="text-[12px] leading-snug text-[#5c574f]">
                   Click to pick one sentence, Shift-click or drag to extend. Arrow keys move, Enter selects.
@@ -828,19 +975,12 @@ export const BlockPicker: React.FC<BlockPickerProps> = ({
                         type="button"
                         data-sentence-key={sent.key}
                         aria-pressed={selected}
-                        onPointerDown={(e) => {
-                          if (e.button !== 0 || isBatchExporting) return;
-                          isDraggingRef.current = true;
-                          if (e.shiftKey) {
-                            extendSentenceSelection(sent.blockId, sent.sentIdx);
-                          } else {
-                            selectSingleSentence(sent.blockId, sent.sentIdx);
-                          }
-                        }}
-                        onPointerEnter={() => {
-                          if (!isDraggingRef.current || isBatchExporting) return;
-                          extendSentenceSelection(sent.blockId, sent.sentIdx);
-                        }}
+                        onPointerDown={(e) =>
+                          beginSentencePointerGesture(e, sent.blockId, sent.sentIdx, true, 'list')
+                        }
+                        onPointerEnter={(e) =>
+                          handleSentencePointerEnter(e, sent.blockId, sent.sentIdx)
+                        }
                         onKeyDown={(e) => handleSentenceKeyDown(e, flatIdx, sent.blockId, sent.sentIdx)}
                         className={`w-full text-left px-2 py-1.5 rounded border text-[12px] leading-[1.45] transition-colors select-none cursor-pointer focus-visible:outline-2 focus-visible:outline-[#a34a32] focus-visible:outline-offset-1 ${
                           selected

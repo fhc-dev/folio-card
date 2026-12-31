@@ -94,6 +94,77 @@ export function getAutoFitBounds(
   }
 }
 
+export interface AutoFitElementLike {
+  style: {
+    fontSize: string;
+    lineHeight: string;
+    transition: string;
+    setProperty: (name: string, value: string) => void;
+  };
+  readonly scrollHeight: number;
+  readonly scrollWidth: number;
+}
+
+export interface AutoFitMeasureResult {
+  chosen: number;
+  lineHeight: number;
+  didFit: boolean;
+}
+
+/**
+ * Measures the largest font size within [min..max] that fits inside the slot.
+ * Always disables CSS transitions before measuring so synchronous scrollHeight/scrollWidth
+ * reads reflect the target font-size and line-height immediately (including under
+ * prefers-reduced-motion and during single/ZIP exports).
+ */
+export function measureAutoFitSize(params: {
+  content: AutoFitElementLike;
+  availableW: number;
+  availableH: number;
+  max: number;
+  min: number;
+  step: number;
+  getLineHeight: (size: number) => number;
+  heightFillRatio?: number;
+  widthSlackPx?: number;
+}): AutoFitMeasureResult {
+  const {
+    content,
+    availableW,
+    availableH,
+    max,
+    min,
+    step,
+    getLineHeight,
+    heightFillRatio = 0.94,
+    widthSlackPx = 2,
+  } = params;
+
+  const targetMaxH = availableH * heightFillRatio;
+  content.style.transition = 'none';
+
+  let chosen = min;
+  let didFit = false;
+  for (let size = max; size >= min; size -= step) {
+    const lh = getLineHeight(size);
+    content.style.fontSize = `${size}px`;
+    content.style.lineHeight = String(lh);
+    content.style.setProperty('--folio-fs', `${size}px`);
+    if (content.scrollHeight <= targetMaxH && content.scrollWidth <= availableW + widthSlackPx) {
+      chosen = size;
+      didFit = true;
+      break;
+    }
+  }
+
+  const finalLh = getLineHeight(chosen);
+  content.style.fontSize = `${chosen}px`;
+  content.style.lineHeight = String(finalLh);
+  content.style.setProperty('--folio-fs', `${chosen}px`);
+
+  return { chosen, lineHeight: finalLh, didFit };
+}
+
 /** Tightens leading organically at large pull-quote display sizes. */
 export function getDisplayLineHeight(
   fontSize: number,

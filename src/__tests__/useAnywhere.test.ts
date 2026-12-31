@@ -15,13 +15,19 @@ import {
   PLATFORM_LIMITS,
 } from '../lib/postText';
 import {
+  POST_GESTURE_CLICK_SUPPRESS_MS,
+  SENTENCE_DRAG_THRESHOLD_PX,
   applySentenceSelectionToBlocks,
+  consumeSuppressedPostGestureClick,
+  evaluateSentenceDragMove,
+  finishSentencePointerGesture,
   isSentenceSelected,
   sliceSentenceRange,
   splitSentences,
+  startSentencePointerGesture,
 } from '../lib/sentences';
 import { validatePreferences, VALID_RATIOS } from '../lib/studioStorage';
-import { getAutoFitBounds } from '../lib/typography';
+import { getAutoFitBounds, measureAutoFitSize } from '../lib/typography';
 import { RATIO_SPECS, type EssayBlock, type ImportedEssay } from '../types/folio';
 
 describe('sentence splitter & exact range selection', () => {
@@ -421,6 +427,238 @@ describe('decoded caption URLs & list formatting', () => {
 describe('all-5-sizes batch export list', () => {
   it('includes 1.91:1 and 9:16 alongside 1:1, 4:5, and 16:9', () => {
     expect(ALL_EXPORT_RATIOS).toEqual(['1:1', '4:5', '16:9', '1.91:1', '9:16']);
+  });
+});
+
+describe('sentence pointer gesture handling (layout shifts & click suppression)', () => {
+  it('ignores stationary layout-shift pointerenter events and selects only the clicked sentence', () => {
+    const g0 = startSentencePointerGesture({
+      pointerId: 1,
+      blockId: 'p1',
+      sentIdx: 0,
+      isSelectedAtDown: true,
+      clientX: 120,
+      clientY: 200,
+      shiftKey: false,
+      source: 'inline',
+    });
+
+    // Simulate sentences 1 & 2 shifting underneath the stationary pointer before pointerup
+    const shifted1 = evaluateSentenceDragMove(g0, {
+      pointerId: 1,
+      clientX: 120,
+      clientY: 200,
+      targetBlockId: 'p1',
+      targetSentIdx: 1,
+    });
+    expect(shifted1?.action).toBe('ignore');
+    expect(shifted1?.gesture.dragActivated).toBe(false);
+
+    // Small sub-threshold jitter also ignored
+    const jitter = evaluateSentenceDragMove(shifted1!.gesture, {
+      pointerId: 1,
+      clientX: 120 + SENTENCE_DRAG_THRESHOLD_PX - 2,
+      clientY: 200,
+      targetBlockId: 'p1',
+      targetSentIdx: 2,
+    });
+    expect(jitter?.action).toBe('ignore');
+
+    const finish = finishSentencePointerGesture(jitter!.gesture, false);
+    expect(finish).toEqual({
+      action: 'select-single',
+      blockId: 'p1',
+      sentIdx: 0,
+      suppressClick: true,
+    });
+
+    // Trailing synthetic click right after pointerup must be suppressed once
+    const suppressUntil = 1000 + POST_GESTURE_CLICK_SUPPRESS_MS;
+    expect(consumeSuppressedPostGestureClick(suppressUntil, 1020)).toEqual({
+      suppress: true,
+      nextSuppressUntilMs: null,
+    });
+    // Subsequent unrelated click passes through
+    expect(consumeSuppressedPostGestureClick(null, 1050)).toEqual({
+      suppress: false,
+      nextSuppressUntilMs: null,
+    });
+    // Expired suppression window passes through
+    expect(consumeSuppressedPostGestureClick(suppressUntil, suppressUntil + 10)).toEqual({
+      suppress: false,
+      nextSuppressUntilMs: null,
+    });
+  });
+
+  it('activates drag only after crossing threshold, establishes anchor, and extends across moved targets', () => {
+    const g0 = startSentencePointerGesture({
+      pointerId: 7,
+      blockId: 'p1',
+      sentIdx: 0,
+      isSelectedAtDown: true,
+      clientX: 100,
+      clientY: 100,
+      shiftKey: false,
+      source: 'inline',
+    });
+
+    // Cross threshold within sentence 0 -> establishes drag anchor
+    const started = evaluateSentenceDragMove(g0, {
+      pointerId: 7,
+      clientX: 100,
+      clientY: 110,
+      targetBlockId: 'p1',
+      targetSentIdx: 0,
+    });
+    expect(started?.action).toBe('start');
+    expect(started?.selectAnchorFirst).toBe(true);
+    expect(started?.gesture.dragActivated).toBe(true);
+
+    // Mid-drag layout shift at identical coordinates must be ignored
+    const midShift = evaluateSentenceDragMove(started!.gesture, {
+      pointerId: 7,
+      clientX: 100,
+      clientY: 110,
+      targetBlockId: 'p1',
+      targetSentIdx: 2,
+    });
+    expect(midShift?.action).toBe('ignore');
+
+    // Genuine drag motion onto sentence 1 extends selection
+    const moved = evaluateSentenceDragMove(midShift!.gesture, {
+      pointerId: 7,
+      clientX: 100,
+      clientY: 132,
+      targetBlockId: 'p1',
+      targetSentIdx: 1,
+    });
+    expect(moved?.action).toBe('extend');
+    expect(moved?.selectAnchorFirst).toBe(false);
+
+    // Releasing after drag does not collapse selection back to single sentence, and suppresses trailing click
+    expect(finishSentencePointerGesture(moved!.gesture, false)).toEqual({
+      action: 'none',
+      blockId: 'p1',
+      sentIdx: 0,
+      suppressClick: true,
+    });
+  });
+
+  it('handles unselected block tap and Shift-click correctly', () => {
+    const unselectedTap = startSentencePointerGesture({
+      pointerId: 2,
+      blockId: 'p2',
+      sentIdx: 1,
+      isSelectedAtDown: false,
+      clientX: 150,
+      clientY: 420,
+      shiftKey: false,
+      source: 'inline',
+    });
+    expect(finishSentencePointerGesture(unselectedTap, false)).toEqual({
+      action: 'select-block-and-sentence',
+      blockId: 'p2',
+      sentIdx: 1,
+      suppressClick: true,
+    });
+
+    const shiftClick = startSentencePointerGesture({
+      pointerId: 3,
+      blockId: 'p1',
+      sentIdx: 2,
+      isSelectedAtDown: true,
+      clientX: 180,
+      clientY: 240,
+      shiftKey: true,
+      source: 'inline',
+    });
+    expect(finishSentencePointerGesture(shiftClick, false)).toEqual({
+      action: 'extend',
+      blockId: 'p1',
+      sentIdx: 2,
+      suppressClick: true,
+    });
+  });
+});
+
+describe('reduced motion & transition-safe auto-fit measurement', () => {
+  it('disables animations and transitions with none instead of 0.01ms under prefers-reduced-motion', async () => {
+    const fsMod = (await import(/* @vite-ignore */ ('node:fs' as string))) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    const css = fsMod.readFileSync(new URL('../index.css', import.meta.url), 'utf8');
+    const reducedBlock = css.match(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{([\s\S]*?)\n\}/);
+    expect(reducedBlock).not.toBeNull();
+    const body = reducedBlock![1];
+    expect(body).toContain('transition: none !important;');
+    expect(body).toContain('animation: none !important;');
+    expect(body).not.toContain('transition-duration: 0.01ms');
+    expect(body).not.toContain('animation-duration: 0.01ms');
+    expect(css).toContain('[data-measure-content="true"]');
+  });
+
+  it('forces transition: none before measuring so stale sizes never corrupt overflow decisions', () => {
+    const makeFakeNode = (opts: { heightForSize: (px: number) => number; initiallyStale?: boolean }) => {
+      let currentSize = 24;
+      const props = new Map<string, string>();
+      const style = {
+        fontSize: '24px',
+        lineHeight: '1.2',
+        transition: opts.initiallyStale ? 'all 0.01ms linear' : '',
+        setProperty(name: string, value: string) {
+          props.set(name, value);
+        },
+      };
+      return {
+        style,
+        get scrollHeight() {
+          // Simulate a CSS transition returning stale previous height unless transitions are disabled
+          const measuredSize = style.transition === 'none'
+            ? Number.parseFloat(style.fontSize)
+            : currentSize;
+          currentSize = Number.parseFloat(style.fontSize);
+          return opts.heightForSize(measuredSize);
+        },
+        get scrollWidth() {
+          return 400;
+        },
+      };
+    };
+
+    // Long card that only fits at 32px: without transition: none it would falsely accept max (100px)!
+    const longNode = makeFakeNode({
+      initiallyStale: true,
+      heightForSize: (px) => px * 15,
+    });
+    const longFit = measureAutoFitSize({
+      content: longNode,
+      availableW: 800,
+      availableH: 520,
+      max: 100,
+      min: 24,
+      step: 2,
+      getLineHeight: () => 1.2,
+    });
+    expect(longNode.style.transition).toBe('none');
+    expect(longFit.didFit).toBe(true);
+    expect(longFit.chosen).toBe(32);
+
+    // Extremely long card that overflows even at min (24px) must report didFit = false
+    const overflowNode = makeFakeNode({
+      initiallyStale: true,
+      heightForSize: (px) => px * 40,
+    });
+    const overflowFit = measureAutoFitSize({
+      content: overflowNode,
+      availableW: 800,
+      availableH: 520,
+      max: 100,
+      min: 24,
+      step: 2,
+      getLineHeight: () => 1.2,
+    });
+    expect(overflowFit.didFit).toBe(false);
+    expect(overflowFit.chosen).toBe(24);
   });
 });
 

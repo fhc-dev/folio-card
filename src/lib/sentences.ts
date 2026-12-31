@@ -420,3 +420,193 @@ export function applySentenceSelectionToBlocks(
 
   return result;
 }
+
+export const SENTENCE_DRAG_THRESHOLD_PX = 6;
+export const POST_GESTURE_CLICK_SUPPRESS_MS = 400;
+
+export interface SentencePointerGesture {
+  pointerId: number;
+  blockId: string;
+  sentIdx: number;
+  isSelectedAtDown: boolean;
+  startX: number;
+  startY: number;
+  lastX: number;
+  lastY: number;
+  shiftKey: boolean;
+  dragActivated: boolean;
+  lastKey: string;
+  source: 'inline' | 'list';
+}
+
+export function makeSentenceKey(blockId: string, sentIdx: number): string {
+  return `${blockId}::${sentIdx}`;
+}
+
+export function startSentencePointerGesture(input: {
+  pointerId: number;
+  blockId: string;
+  sentIdx: number;
+  isSelectedAtDown: boolean;
+  clientX: number;
+  clientY: number;
+  shiftKey: boolean;
+  source: 'inline' | 'list';
+}): SentencePointerGesture {
+  return {
+    pointerId: input.pointerId,
+    blockId: input.blockId,
+    sentIdx: input.sentIdx,
+    isSelectedAtDown: input.isSelectedAtDown,
+    startX: input.clientX,
+    startY: input.clientY,
+    lastX: input.clientX,
+    lastY: input.clientY,
+    shiftKey: input.shiftKey,
+    dragActivated: false,
+    lastKey: makeSentenceKey(input.blockId, input.sentIdx),
+    source: input.source,
+  };
+}
+
+export interface SentenceDragEvaluation {
+  gesture: SentencePointerGesture;
+  action: 'ignore' | 'start' | 'start-and-extend' | 'extend';
+  selectAnchorFirst: boolean;
+}
+
+/**
+ * Evaluates a pointermove or pointerenter during an active sentence pointer gesture.
+ * Ignores layout shifts where the pointer stays stationary (has not moved past the
+ * drag threshold from pointerdown, or has not moved since the last handled point).
+ */
+export function evaluateSentenceDragMove(
+  gesture: SentencePointerGesture | null,
+  input: {
+    pointerId?: number;
+    clientX: number;
+    clientY: number;
+    targetBlockId: string;
+    targetSentIdx: number;
+    thresholdPx?: number;
+  }
+): SentenceDragEvaluation | null {
+  if (!gesture) return null;
+  if (input.pointerId !== undefined && input.pointerId !== gesture.pointerId) {
+    return null;
+  }
+
+  const threshold = input.thresholdPx ?? SENTENCE_DRAG_THRESHOLD_PX;
+  const distFromStart = Math.hypot(input.clientX - gesture.startX, input.clientY - gesture.startY);
+  const distFromLast = Math.hypot(input.clientX - gesture.lastX, input.clientY - gesture.lastY);
+  const targetKey = makeSentenceKey(input.targetBlockId, input.targetSentIdx);
+
+  if (!gesture.dragActivated) {
+    // Pointer has not intentionally dragged yet — ignore any DOM shift underneath
+    if (distFromStart < threshold) {
+      return { gesture, action: 'ignore', selectAnchorFirst: false };
+    }
+    const nextGesture: SentencePointerGesture = {
+      ...gesture,
+      dragActivated: true,
+      lastX: input.clientX,
+      lastY: input.clientY,
+      lastKey: targetKey,
+    };
+    return {
+      gesture: nextGesture,
+      action: targetKey === gesture.lastKey ? 'start' : 'start-and-extend',
+      selectAnchorFirst: true,
+    };
+  }
+
+  // Already dragging: require actual pointer motion so mid-drag reflows never auto-extend
+  if (distFromLast < 1 || targetKey === gesture.lastKey) {
+    return {
+      gesture:
+        distFromLast >= 1
+          ? { ...gesture, lastX: input.clientX, lastY: input.clientY }
+          : gesture,
+      action: 'ignore',
+      selectAnchorFirst: false,
+    };
+  }
+
+  return {
+    gesture: {
+      ...gesture,
+      lastX: input.clientX,
+      lastY: input.clientY,
+      lastKey: targetKey,
+    },
+    action: 'extend',
+    selectAnchorFirst: false,
+  };
+}
+
+export interface SentenceGestureFinishResult {
+  action: 'none' | 'select-single' | 'extend' | 'select-block-and-sentence';
+  blockId: string;
+  sentIdx: number;
+  suppressClick: boolean;
+}
+
+/**
+ * Resolves what should happen on pointerup for a sentence gesture.
+ * Always requests suppressing the browser's follow-up click event so any layout
+ * shift caused by selecting the sentence cannot accidentally trigger another control.
+ */
+export function finishSentencePointerGesture(
+  gesture: SentencePointerGesture | null,
+  shiftKeyAtUp = false
+): SentenceGestureFinishResult {
+  if (!gesture) {
+    return { action: 'none', blockId: '', sentIdx: 0, suppressClick: false };
+  }
+  if (gesture.dragActivated) {
+    return {
+      action: 'none',
+      blockId: gesture.blockId,
+      sentIdx: gesture.sentIdx,
+      suppressClick: true,
+    };
+  }
+  if (!gesture.isSelectedAtDown) {
+    return {
+      action: 'select-block-and-sentence',
+      blockId: gesture.blockId,
+      sentIdx: gesture.sentIdx,
+      suppressClick: true,
+    };
+  }
+  if (gesture.shiftKey || shiftKeyAtUp) {
+    return {
+      action: 'extend',
+      blockId: gesture.blockId,
+      sentIdx: gesture.sentIdx,
+      suppressClick: true,
+    };
+  }
+  return {
+    action: 'select-single',
+    blockId: gesture.blockId,
+    sentIdx: gesture.sentIdx,
+    suppressClick: true,
+  };
+}
+
+/**
+ * One-shot click suppression window after a sentence pointerup.
+ */
+export function consumeSuppressedPostGestureClick(
+  suppressUntilMs: number | null,
+  nowMs: number
+): { suppress: boolean; nextSuppressUntilMs: number | null } {
+  if (suppressUntilMs === null) {
+    return { suppress: false, nextSuppressUntilMs: null };
+  }
+  if (nowMs <= suppressUntilMs) {
+    return { suppress: true, nextSuppressUntilMs: null };
+  }
+  return { suppress: false, nextSuppressUntilMs: null };
+}

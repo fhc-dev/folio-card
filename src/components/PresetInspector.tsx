@@ -340,7 +340,7 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
                 value={pasteTitle}
                 onChange={(e) => onUpdatePasteMeta({ title: e.target.value })}
                 placeholder="Title (hidden when blank)"
-                className="w-full h-8 px-2.5 rounded-md bg-white border border-[#d6cfc3] text-[12px] text-[#1b1a18] placeholder:text-[#9c9487] focus:border-[#1b1a18]/50 disabled:opacity-60 disabled:cursor-not-allowed outline-none"
+                className="w-full h-8 px-2.5 rounded-md bg-white border border-[#d6cfc3] text-[12px] text-[#1b1a18] placeholder:text-[#9c9487] focus:border-[#a34a32] focus-visible:outline-2 focus-visible:outline-[#a34a32] focus-visible:outline-offset-1 disabled:opacity-60 disabled:cursor-not-allowed"
               />
               <input
                 id="inspector-paste-author"
@@ -349,7 +349,7 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
                 value={pasteAuthor}
                 onChange={(e) => onUpdatePasteMeta({ author: e.target.value })}
                 placeholder="Author (hidden when blank)"
-                className="w-full h-8 px-2.5 rounded-md bg-white border border-[#d6cfc3] text-[12px] text-[#1b1a18] placeholder:text-[#9c9487] focus:border-[#1b1a18]/50 disabled:opacity-60 disabled:cursor-not-allowed outline-none"
+                className="w-full h-8 px-2.5 rounded-md bg-white border border-[#d6cfc3] text-[12px] text-[#1b1a18] placeholder:text-[#9c9487] focus:border-[#a34a32] focus-visible:outline-2 focus-visible:outline-[#a34a32] focus-visible:outline-offset-1 disabled:opacity-60 disabled:cursor-not-allowed"
               />
               <input
                 id="inspector-paste-handle"
@@ -358,7 +358,7 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
                 value={pasteHandle}
                 onChange={(e) => onUpdatePasteMeta({ authorHandle: e.target.value })}
                 placeholder="Handle e.g. @you (hidden when blank)"
-                className="w-full h-8 px-2.5 rounded-md bg-white border border-[#d6cfc3] text-[12px] text-[#1b1a18] placeholder:text-[#9c9487] focus:border-[#1b1a18]/50 disabled:opacity-60 disabled:cursor-not-allowed outline-none"
+                className="w-full h-8 px-2.5 rounded-md bg-white border border-[#d6cfc3] text-[12px] text-[#1b1a18] placeholder:text-[#9c9487] focus:border-[#a34a32] focus-visible:outline-2 focus-visible:outline-[#a34a32] focus-visible:outline-offset-1 disabled:opacity-60 disabled:cursor-not-allowed"
               />
               <input
                 id="inspector-paste-publication"
@@ -367,7 +367,7 @@ export const PresetInspector: React.FC<PresetInspectorProps> = ({
                 value={pastePublication}
                 onChange={(e) => onUpdatePasteMeta({ publication: e.target.value })}
                 placeholder="Publication (hidden when blank)"
-                className="w-full h-8 px-2.5 rounded-md bg-white border border-[#d6cfc3] text-[12px] text-[#1b1a18] placeholder:text-[#9c9487] focus:border-[#1b1a18]/50 disabled:opacity-60 disabled:cursor-not-allowed outline-none"
+                className="w-full h-8 px-2.5 rounded-md bg-white border border-[#d6cfc3] text-[12px] text-[#1b1a18] placeholder:text-[#9c9487] focus:border-[#a34a32] focus-visible:outline-2 focus-visible:outline-[#a34a32] focus-visible:outline-offset-1 disabled:opacity-60 disabled:cursor-not-allowed"
               />
               {isStudio && brandKit.enabled && (
                 <p className="text-[11px] text-[#7a7367] leading-snug">

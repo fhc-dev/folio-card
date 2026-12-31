@@ -711,6 +711,10 @@ export function App() {
 
     try {
       const node = await waitForExportNode();
+      if (node.dataset.overflowing === 'true') {
+        setTextOverflow(true);
+        return;
+      }
       const filename = buildSingleFilename(brandEssay.title, activePresetId, ratio);
       const rendered = await exportCardAsPng({
         element: node,
@@ -741,6 +745,10 @@ export function App() {
 
     try {
       const node = await waitForExportNode();
+      if (node.dataset.overflowing === 'true') {
+        setTextOverflow(true);
+        return;
+      }
       const rendered = await renderCardPngBlob({
         element: node,
         ratio,
@@ -769,6 +777,10 @@ export function App() {
 
     try {
       const node = await waitForExportNode();
+      if (node.dataset.overflowing === 'true') {
+        setTextOverflow(true);
+        return;
+      }
       const filename = buildSingleFilename(brandEssay.title, activePresetId, ratio);
       const rendered = await renderCardPngBlob({
         element: node,

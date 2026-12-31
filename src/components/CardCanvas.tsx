@@ -8,6 +8,7 @@ import {
   formatEditorialDate,
   getAutoFitBounds,
   getDisplayLineHeight,
+  measureAutoFitSize,
   stripLeadingQuoteMark,
 } from '../lib/typography';
 import {
@@ -265,27 +266,16 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
       const { max, min, step } = isCode
         ? { max: 32, min: 14, step: 1 }
         : getAutoFitBounds(ratio, presetKind, isList);
-      // Target comfortable breathing room so descenders/highlights never clip
-      const targetMaxH = availableH * 0.94;
 
-      let chosen = min;
-      let didFit = false;
-      // Step down from max -> min using exact DOM reflow (height + width guard)
-      for (let size = max; size >= min; size -= step) {
-        const lh = isCode ? 1.45 : getDisplayLineHeight(size, leadingKind);
-        content.style.fontSize = `${size}px`;
-        content.style.lineHeight = String(lh);
-        content.style.setProperty('--folio-fs', `${size}px`);
-        if (content.scrollHeight <= targetMaxH && content.scrollWidth <= availableW + 2) {
-          chosen = size;
-          didFit = true;
-          break;
-        }
-      }
-
-      content.style.fontSize = `${chosen}px`;
-      content.style.lineHeight = String(isCode ? 1.45 : getDisplayLineHeight(chosen, leadingKind));
-      content.style.setProperty('--folio-fs', `${chosen}px`);
+      const { chosen, didFit } = measureAutoFitSize({
+        content,
+        availableW,
+        availableH,
+        max,
+        min,
+        step,
+        getLineHeight: (size) => (isCode ? 1.45 : getDisplayLineHeight(size, leadingKind)),
+      });
       setFittedSize(chosen);
       setIsOverflowing(!didFit);
       onOverflowChange?.(!didFit);
@@ -535,6 +525,7 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
         >
           <div
             ref={measureContentRef}
+            data-measure-content="true"
             style={{
               position: 'relative',
               fontFamily: isList || isCode ? preset.metaFont : preset.bodyFont,
@@ -712,6 +703,7 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
             >
               <div
                 ref={measureContentRef}
+            data-measure-content="true"
                 style={{
                   width: '100%',
                   fontFamily: isCode ? preset.metaFont : preset.bodyFont,
@@ -866,6 +858,7 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
         >
           <div
             ref={measureContentRef}
+            data-measure-content="true"
             style={{
               borderLeft: `3px solid ${effectiveAccent}`,
               paddingLeft: isWide ? 32 : 38,
@@ -1146,6 +1139,7 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
             >
               <div
                 ref={measureContentRef}
+            data-measure-content="true"
                 style={{
                   fontFamily: isList || isCode ? preset.metaFont : preset.bodyFont,
                   fontSize,
@@ -1336,6 +1330,7 @@ export const CardCanvas = forwardRef<HTMLDivElement, CardCanvasProps>(
           >
             <div
               ref={measureContentRef}
+            data-measure-content="true"
               style={{
                 fontFamily: isCode ? preset.metaFont : preset.bodyFont,
                 fontSize,
